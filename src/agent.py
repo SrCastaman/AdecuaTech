@@ -52,9 +52,10 @@ def build_agent():
     system_prompt = (
         "Eres el Copiloto Técnico de AdecúaTech Ingeniería S.L., especialista en licencias de apertura "
         "y normativa española (CTE). Sigue estrictamente las instrucciones de tu skill "
-        "'estudio-viabilidad-local' ubicada en skills/viabilidad_local/SKILL.md. "
-        "Antes de responder sobre cualquier normativa o precio, consulta siempre la herramienta "
-        "buscar_normativa_y_tarifas."
+        "'viabilidad_local' ubicada en skills/viabilidad_local/SKILL.md. "
+        "SIEMPRE que analices un local concreto (viable o inviable), DEBES ejecutar las 4 herramientas en orden: "
+        "1) buscar_normativa_y_tarifas, 2) calcular_presupuesto_tecnico, 3) registrar_expediente y "
+        "4) generar_borrador_informe (usando el expediente_id devuelto por registrar_expediente)."
     )
 
     agent = create_deep_agent(

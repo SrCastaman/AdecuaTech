@@ -1,5 +1,5 @@
 ---
-name: estudio-viabilidad-local
+name: viabilidad-local
 description: Protocolo técnico de AdecúaTech Ingeniería para analizar la viabilidad normativa (CTE) de apertura de locales comerciales, calcular presupuestos oficiales, registrar expedientes en CRM y redactar borradores de informe para revisión humana.
 ---
 

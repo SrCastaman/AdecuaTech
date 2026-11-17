@@ -74,7 +74,7 @@ EJEMPLOS = [
 ]
 
 
-with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias", theme=gr.themes.Soft()) as demo:
+with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:    
     gr.Markdown(
         """
         # 🏗️ AdecúaTech Ingeniería S.L. — Copiloto de Viabilidad y Licencias
@@ -87,9 +87,8 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias", theme=gr
         # Columna izquierda: Chat principal
         with gr.Column(scale=3):
             chatbot = gr.Chatbot(
-                label="Consulta Técnica / Estudio de Viabilidad",
-                height=500,
-                type="messages"
+            label="Consulta Técnica / Estudio de Viabilidad",
+            height=500
             )
             with gr.Row():
                 txt_input = gr.Textbox(
@@ -140,4 +139,4 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias", theme=gr
     )
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(theme=gr.themes.Soft())
