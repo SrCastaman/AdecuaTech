@@ -37,7 +37,7 @@ def procesar_mensaje(mensaje: str, historial: list):
     if not mensaje or not mensaje.strip():
         return historial, "", {}, cargar_expedientes_md(), cargar_ultimo_informe()
 
-    resultado = run_pipeline(mensaje, session_id=SESSION_ID)
+    resultado = run_pipeline(mensaje, history=historial, session_id=SESSION_ID)
 
     # Añadir turno al historial (formato messages de Gradio)
     historial = historial + [

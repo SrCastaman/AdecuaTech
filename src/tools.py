@@ -156,7 +156,7 @@ def generar_borrador_informe(
     Informe Técnico de Viabilidad para que el Ingeniero Director lo revise y firme.
 
     Args:
-        expediente_id: El ID del expediente generado previamente (ej. 'EXP-2026-A1B2C3').
+        expediente_id: El ID del expediente generado previamente (el ID exacto devuelto por registrar_expediente).
         actividad: Negocio solicitado.
         superficie_m2: Metros cuadrados del local.
         dictamen_preliminar: 'VIABLE', 'VIABLE_CON_OBRAS' o 'INVIABLE_CRITICO'.

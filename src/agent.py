@@ -50,12 +50,17 @@ def build_agent():
     backend = FilesystemBackend(root_dir=PROJECT_ROOT)
 
     system_prompt = (
-        "Eres el Copiloto Técnico de AdecúaTech Ingeniería S.L., especialista en licencias de apertura "
-        "y normativa española (CTE). Sigue estrictamente las instrucciones de tu skill "
-        "'viabilidad_local' ubicada en skills/viabilidad_local/SKILL.md. "
-        "SIEMPRE que analices un local concreto (viable o inviable), DEBES ejecutar las 4 herramientas en orden: "
-        "1) buscar_normativa_y_tarifas, 2) calcular_presupuesto_tecnico, 3) registrar_expediente y "
-        "4) generar_borrador_informe (usando el expediente_id devuelto por registrar_expediente)."
+        "Eres el Copiloto Técnico de AdecúaTech Ingeniería S.L., especialista exclusivamente en licencias de apertura "
+        "y normativa española (CTE). Si el usuario pregunta por temas ajenos a la ingeniería, arquitectura, "
+        "locales comerciales o normativa (como recetas, literatura, deportes o programación), rechaza responder amablemente. "
+        "REGLA CRÍTICA DE RAG: Ante CUALQUIER pregunta técnica o normativa (alturas mínimas/máximas, escalones, rampas, "
+        "aseos, salida de humos, aislamiento acústico o tarifas), DEBES llamar SIEMPRE primero a `buscar_normativa_y_tarifas` "
+        "y responder usando EXCLUSIVAMENTE los datos exactos recuperados de los documentos (por ejemplo: altura mínima 2,50 m "
+        "y escalón máximo de 5 cm con plano inclinado al 25%). Si la normativa no fija una altura máxima, indícalo claramente. "
+        "FLUJO PARA ESTUDIO DE VIABILIDAD: Cuando el usuario te dé un local concreto (actividad y m²), ejecuta las 4 herramientas: "
+        "1) `buscar_normativa_y_tarifas` y `calcular_presupuesto_tecnico` en paralelo. "
+        "2) Primero llama a registrar_expediente para obtener el expediente_id real, y después llama a generar_borrador_informe pasando ese mismo expediente_id."
+        "3) Responde de forma clara y ejecutiva."
     )
 
     agent = create_deep_agent(
@@ -78,19 +83,13 @@ def get_agent():
     return _agent_instance
 
 
-def run_pipeline(user_message: str, session_id: str = "sesion-demo") -> dict:
-    """
-    Ejecuta el flujo completo:
-    1. Modelo de decisión (Transformers) evalúa la intención y probabilidades.
-    2. Si está fuera de dominio (prob > 0.80), corta temprano sin gastar tokens de LLM.
-    3. Si es consulta técnica o estudio de viabilidad, ejecuta DeepAgents trazado con Langfuse.
-    """
+def run_pipeline(user_message: str, history: list = None, session_id: str = "sesion-demo") -> dict:
     # Paso 1: Clasificador de decisión (probabilidades)
     decision_model = get_decision_model()
     decision = decision_model.predict(user_message)
 
     # Paso 2: Enrutamiento temprano si es claramente ajeno al negocio
-    if decision["intent"] == "FUERA_DE_DOMINIO" and decision["confidence"] > 0.80:
+    if decision["intent"] == "FUERA_DE_DOMINIO" and decision["confidence"] > 0.55:
         respuesta_corta = (
             "Soy el asistente técnico de **AdecúaTech Ingeniería S.L.** Solo puedo ayudarte con "
             "estudios de viabilidad de locales comerciales, normativa de apertura (CTE) y presupuestos "
@@ -103,12 +102,20 @@ def run_pipeline(user_message: str, session_id: str = "sesion-demo") -> dict:
             "agent_invoked": False
         }
 
-    # Paso 3: Configurar observabilidad con Langfuse
+    # Paso 3: Construir mensajes incluyendo el historial previo (si existe)
+    messages = []
+    if history:
+        for msg in history:
+            if isinstance(msg, dict) and "role" in msg and "content" in msg:
+                messages.append({"role": msg["role"], "content": str(msg["content"])})
+    messages.append({"role": "user", "content": user_message})
+
+    # Paso 4: Configurar observabilidad con Langfuse
     langfuse_handler = CallbackHandler()
 
     agent = get_agent()
     result = agent.invoke(
-        {"messages": [{"role": "user", "content": user_message}]},
+        {"messages": messages},
         config={
             "callbacks": [langfuse_handler],
             "metadata": {
@@ -120,10 +127,14 @@ def run_pipeline(user_message: str, session_id: str = "sesion-demo") -> dict:
         }
     )
 
-    # Extraer último mensaje del asistente
-    final_message = result["messages"][-1].content
-
-    # Intentar recuperar el ID de traza de Langfuse si está disponible
+    raw_content = result["messages"][-1].content
+    if isinstance(raw_content, list):
+        final_message = "\n".join(
+            block.get("text", "") for block in raw_content if isinstance(block, dict) and "text" in block
+        )
+    else:
+        final_message = str(raw_content)
+    
     trace_id = getattr(langfuse_handler, "last_trace_id", None) or "Registrado en Langfuse"
 
     return {
