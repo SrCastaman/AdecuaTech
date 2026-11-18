@@ -31,6 +31,15 @@ def cargar_ultimo_informe() -> str:
     with open(archivos[0], "r", encoding="utf-8") as f:
         return f.read()
 
+def cargar_ultimo_email() -> str:
+    """Lee el último borrador de correo generado en outputs/emails/."""
+    from src.tools import EMAILS_DIR
+    archivos = sorted(glob.glob(os.path.join(EMAILS_DIR, "*.md")), key=os.path.getmtime, reverse=True)
+    if not archivos:
+        return "*Aún no se ha generado ningún correo comercial para cliente.*"
+    with open(archivos[0], "r", encoding="utf-8") as f:
+        return f.read()
+
 
 def procesar_mensaje(mensaje: str, historial: list):
     """Callback principal de Gradio."""

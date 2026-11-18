@@ -6,10 +6,14 @@ from deepagents.backends import FilesystemBackend
 from langfuse.langchain import CallbackHandler
 from src.classifier import get_decision_model
 from src.tools import (
+    extraer_datos_url_local,
     buscar_normativa_y_tarifas,
     calcular_presupuesto_tecnico,
+    calcular_rampa_accesible,
     registrar_expediente,
-    generar_borrador_informe
+    generar_borrador_informe,
+    consultar_o_actualizar_expediente,
+    generar_borrador_email_cliente
 )
 
 load_dotenv()
@@ -40,27 +44,30 @@ def build_agent():
     )
 
     tools = [
+        extraer_datos_url_local,
         buscar_normativa_y_tarifas,
         calcular_presupuesto_tecnico,
+        calcular_rampa_accesible,
         registrar_expediente,
-        generar_borrador_informe
+        generar_borrador_informe,
+        consultar_o_actualizar_expediente,
+        generar_borrador_email_cliente
     ]
 
     # Harness: FilesystemBackend permite al agente leer sus Skills y trabajar con archivos
     backend = FilesystemBackend(root_dir=PROJECT_ROOT)
 
     system_prompt = (
-        "Eres el Copiloto Técnico de AdecúaTech Ingeniería S.L., especialista exclusivamente en licencias de apertura "
-        "y normativa española (CTE). Si el usuario pregunta por temas ajenos a la ingeniería, arquitectura, "
-        "locales comerciales o normativa (como recetas, literatura, deportes o programación), rechaza responder amablemente. "
-        "REGLA CRÍTICA DE RAG: Ante CUALQUIER pregunta técnica o normativa (alturas mínimas/máximas, escalones, rampas, "
-        "aseos, salida de humos, aislamiento acústico o tarifas), DEBES llamar SIEMPRE primero a `buscar_normativa_y_tarifas` "
-        "y responder usando EXCLUSIVAMENTE los datos exactos recuperados de los documentos (por ejemplo: altura mínima 2,50 m "
-        "y escalón máximo de 5 cm con plano inclinado al 25%). Si la normativa no fija una altura máxima, indícalo claramente. "
-        "FLUJO PARA ESTUDIO DE VIABILIDAD: Cuando el usuario te dé un local concreto (actividad y m²), ejecuta las 4 herramientas: "
-        "1) `buscar_normativa_y_tarifas` y `calcular_presupuesto_tecnico` en paralelo. "
-        "2) Primero llama a registrar_expediente para obtener el expediente_id real, y después llama a generar_borrador_informe pasando ese mismo expediente_id."
-        "3) Responde de forma clara y ejecutiva."
+        "Eres el Copiloto Técnico de AdecúaTech Ingeniería S.L., especialista exclusivamente en licencias de apertura, "
+        "captación de locales y normativa española (CTE). Si el usuario pregunta por temas ajenos a la ingeniería, "
+        "arquitectura o locales comerciales (recetas, literatura, deportes), rechaza responder amablemente. "
+        "Dispones de 4 Skills especializadas en skills/: "
+        "1) 'captacion-inmueble': Si te pasan una URL de un local, llama primero a `extraer_datos_url_local`. "
+        "2) 'viabilidad-local': Ante cualquier duda normativa consulta SIEMPRE `buscar_normativa_y_tarifas`. "
+        "Cuando analices un local concreto (actividad y m²), ejecuta `buscar_normativa_y_tarifas` y `calcular_presupuesto_tecnico`, "
+        "luego `registrar_expediente`, y finalmente `generar_borrador_informe` usando el ID exacto devuelto. "
+        "3) 'medidas-correctoras': Si preguntan cómo subsanar defectos (escalones, ruido, aseos), usa `calcular_rampa_accesible` y `buscar_normativa_y_tarifas`. "
+        "4) 'gestion-expedientes': Para aprobar/consultar expedientes y redactar correos al cliente, usa `consultar_o_actualizar_expediente` y `generar_borrador_email_cliente`."
     )
 
     agent = create_deep_agent(

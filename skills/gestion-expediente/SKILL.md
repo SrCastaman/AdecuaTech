@@ -1,0 +1,12 @@
+---
+name: gestion-expedientes
+description: Consulta expedientes registrados en el CRM de AdecúaTech, actualiza su estado tras la validación humana del ingeniero colegiado y redacta el correo comercial oficial para el cliente.
+---
+
+# Protocolo de Gestión de Expedientes y Comunicación con Cliente
+
+Usa este protocolo cuando el usuario pida consultar un expediente existente (`EXP-2026-...`), aprobarlo/rechazarlo tras revisión técnica o preparar el correo de respuesta al cliente.
+
+## Flujo de Trabajo
+1. **Consulta / Actualización:** Usa `consultar_o_actualizar_expediente` para leer los datos actuales del expediente o cambiar su estado (ej. a `APROBADO_INGENIERO` o `RECHAZADO_INVIABLE`).
+2. **Borrador de Email:** Si el expediente está aprobado o el usuario pide preparar la comunicación al cliente, llama a `generar_borrador_email_cliente` para guardar el correo formal listo para enviar.
