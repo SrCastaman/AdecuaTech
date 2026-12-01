@@ -8,5 +8,5 @@ description: Consulta expedientes registrados en el CRM de AdecúaTech, actualiz
 Usa este protocolo cuando el usuario pida consultar un expediente existente (`EXP-2026-...`), aprobarlo/rechazarlo tras revisión técnica o preparar el correo de respuesta al cliente.
 
 ## Flujo de Trabajo
-1. **Consulta / Actualización:** Usa `consultar_o_actualizar_expediente` para leer los datos actuales del expediente o cambiar su estado (ej. a `APROBADO_INGENIERO` o `RECHAZADO_INVIABLE`).
-2. **Borrador de Email:** Si el expediente está aprobado o el usuario pide preparar la comunicación al cliente, llama a `generar_borrador_email_cliente` para guardar el correo formal listo para enviar.
+1. **Consulta / Actualización:** Usa `consultar_o_actualizar_expediente` para leer los datos actuales del expediente (`EXP-YYYY-XXXXXX` o `'TODOS'`) o cambiar su estado (`APROBADO_INGENIERO`, `RECHAZADO_INVIABLE`, `EN_SUBSANACION`).
+2. **Borrador de Email:** Si el expediente está aprobado o el usuario pide preparar la comunicación al cliente, llama a `generar_borrador_email_cliente` pasando obligatoriamente el `expediente_id` exacto (`EXP-YYYY-XXXXXX`), **nunca** el estado del expediente.

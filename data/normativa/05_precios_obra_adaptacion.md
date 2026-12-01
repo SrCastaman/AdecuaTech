@@ -12,5 +12,8 @@ Cuando un local comercial presenta incumplimientos subsanables respecto al CTE, 
 - **Techo acústico suspendido con amortiguadores elásticos de caucho/muelle:** 85 € / m² de techo.
 - **Suministro e instalación de limitador-controlador acústico homologado con transmisión telemática (obligatorio en actividades Tipo 3 con música):** 1.450 € / equipo.
 
-## 3. Protección contra Incendios (CTE DB-SI)
+## 3. Extracción de Humos y Ventilación (CTE DB-HS3 / RITE)
+- **Conducto independiente de extracción de humos a cubierta (EI-30) con campana extractora y caja de ventilación (trazado base hasta 15 m, sujeto a validación de patio/fachada y altura del edificio):** 4.200 € / conjunto.
+
+## 4. Protección contra Incendios (CTE DB-SI)
 - **Kit básico de seguridad (2 extintores 21A-113B, 3 luminarias de emergencia autónomas 1h y señalización fotoluminiscente):** 380 € / conjunto.

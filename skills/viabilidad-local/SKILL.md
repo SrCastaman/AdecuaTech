@@ -29,12 +29,12 @@ Llama a `buscar_normativa_y_tarifas` realizando las consultas necesarias para ve
 3. Aislamiento acústico (`CTE DB-HR`: dBA exigidos si hay viviendas colindantes).
 
 ### Paso 3: Cálculo Económico
-Con la clasificación de la actividad (`inocua` o `calificada`), los `m²` y sabiendo si requiere estudio acústico o proyecto eléctrico, llama a `calcular_presupuesto_tecnico`.
+Con la clasificación de la actividad (`inocua` o `calificada`), los `m²` y sabiendo si requiere estudio acústico o proyecto eléctrico, llama a `calcular_presupuesto_tecnico`. Si existen defectos subsanables (rampa, aseo PMR, aislamiento acústico, kit contra incendios), llama también a `calcular_presupuesto_obra` para obtener el PEM orientativo.
 
 ### Paso 4: Acciones Autónomas (Solo si se analiza un local concreto)
 Cuando hayas evaluado un caso concreto (no una simple pregunta teórica sobre qué dice una ley):
-1. Llama a `registrar_expediente` para guardar el caso en el sistema interno de AdecúaTech con su dictamen preliminar (`VIABLE`, `VIABLE_CON_OBRAS` o `INVIABLE_CRITICO`).
-2. Llama a `generar_borrador_informe` para crear el documento técnico en Markdown listo para el ingeniero director.
+1. Llama a `registrar_expediente` pasando obligatoriamente el `presupuesto_total_estimado_eur` exacto (> 0) obtenido de `calcular_presupuesto_tecnico` (y `presupuesto_obra_eur` / `municipio` si aplican) para guardar el caso en el CRM de AdecúaTech con su dictamen preliminar (`VIABLE`, `VIABLE_CON_OBRAS` o `INVIABLE_CRITICO`).
+2. Llama a `generar_borrador_informe` usando el ID exacto devuelto (`EXP-YYYY-XXXXXX`) para crear el documento técnico en Markdown listo para el ingeniero director.
 
 ### Paso 5: Respuesta al Usuario
 Presenta un resumen ejecutivo claro, estructurado con:

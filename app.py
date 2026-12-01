@@ -1,21 +1,21 @@
-import os
-import json
 import glob
+import json
+import os
 import uuid
 import gradio as gr
-from src.agent import run_pipeline
-from src.tools import EXPEDIENTES_FILE, INFORMES_DIR
+from src.agent import extract_text_content, run_pipeline
+from src.db import get_expediente, list_expedientes, update_expediente
+from src.tools import EMAILS_DIR, INFORMES_DIR
 
-SESSION_ID = f"demo-{str(uuid.uuid4())[:8]}"
+
+def _new_session_id() -> str:
+    return f"demo-{str(uuid.uuid4())[:8]}"
 
 
 def cargar_expedientes_md() -> str:
-    """Lee el archivo JSON de expedientes y lo formatea para verlo en la interfaz."""
-    if not os.path.exists(EXPEDIENTES_FILE):
-        return "*Aún no hay expedientes registrados en el CRM.*"
+    """Lee los expedientes desde SQLite y los formatea para la interfaz."""
     try:
-        with open(EXPEDIENTES_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = list_expedientes()
         if not data:
             return "*Aún no hay expedientes registrados en el CRM.*"
         return f"```json\n{json.dumps(data, indent=2, ensure_ascii=False)}\n```"
@@ -23,50 +23,157 @@ def cargar_expedientes_md() -> str:
         return f"Error leyendo expedientes: {e}"
 
 
+def listar_ids_expedientes() -> list[str]:
+    try:
+        return [exp["expediente_id"] for exp in list_expedientes()]
+    except Exception:
+        return []
+
+
+def _ruta_ultimo_archivo(directorio: str) -> str | None:
+    archivos = sorted(
+        glob.glob(os.path.join(directorio, "*.md")),
+        key=os.path.getmtime,
+        reverse=True,
+    )
+    return archivos[0] if archivos else None
+
+
+def cargar_ruta_ultimo_informe() -> str | None:
+    """Devuelve la ruta del borrador del expediente más reciente en SQLite."""
+    ids = listar_ids_expedientes()
+    if ids:
+        _, ruta = cargar_informe_por_id(ids[0])
+        return ruta
+    return _ruta_ultimo_archivo(INFORMES_DIR)
+
+
 def cargar_ultimo_informe() -> str:
-    """Lee el último borrador de informe generado en outputs/informes/."""
-    archivos = sorted(glob.glob(os.path.join(INFORMES_DIR, "*.md")), key=os.path.getmtime, reverse=True)
-    if not archivos:
+    """Lee el borrador del expediente más reciente en SQLite (o el último .md generado)."""
+    ids = listar_ids_expedientes()
+    if ids:
+        md, _ = cargar_informe_por_id(ids[0])
+        return md
+    ruta = _ruta_ultimo_archivo(INFORMES_DIR)
+    if not ruta:
         return "*Aún no se ha generado ningún borrador de informe técnico.*"
-    with open(archivos[0], "r", encoding="utf-8") as f:
+    with open(ruta, "r", encoding="utf-8") as f:
         return f.read()
+
 
 def cargar_ultimo_email() -> str:
     """Lee el último borrador de correo generado en outputs/emails/."""
-    from src.tools import EMAILS_DIR
-    archivos = sorted(glob.glob(os.path.join(EMAILS_DIR, "*.md")), key=os.path.getmtime, reverse=True)
-    if not archivos:
+    ruta = _ruta_ultimo_archivo(EMAILS_DIR)
+    if not ruta:
         return "*Aún no se ha generado ningún correo comercial para cliente.*"
-    with open(archivos[0], "r", encoding="utf-8") as f:
+    with open(ruta, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def procesar_mensaje(mensaje: str, historial: list):
-    """Callback principal de Gradio."""
-    if not mensaje or not mensaje.strip():
-        return historial, "", {}, cargar_expedientes_md(), cargar_ultimo_informe()
+def cargar_informe_por_id(expediente_id: str | None) -> tuple[str, str | None]:
+    """Devuelve el Markdown y la ruta de descarga del informe asociado a un expediente."""
+    if expediente_id:
+        ruta = os.path.join(INFORMES_DIR, f"Borrador_{expediente_id}.md")
+        if os.path.exists(ruta):
+            with open(ruta, "r", encoding="utf-8") as f:
+                return f.read(), ruta
+        return (
+            f"*El expediente `{expediente_id}` todavía no tiene un archivo de borrador en `outputs/informes/`.*",
+            None,
+        )
+    ruta_ultimo = _ruta_ultimo_archivo(INFORMES_DIR)
+    if ruta_ultimo:
+        with open(ruta_ultimo, "r", encoding="utf-8") as f:
+            return f.read(), ruta_ultimo
+    return "*Aún no se ha generado ningún borrador de informe técnico.*", None
 
-    resultado = run_pipeline(mensaje, history=historial, session_id=SESSION_ID)
 
-    # Añadir turno al historial (formato messages de Gradio)
-    historial = historial + [
-        {"role": "user", "content": mensaje},
-        {"role": "assistant", "content": resultado["response"]}
-    ]
-
-    # Formatear probabilidades para gr.Label
-    probs = resultado["decision"]["probabilities"]
-
+def _estado_panel_hitl(selected_id: str | None = None):
+    ids = listar_ids_expedientes()
+    valor = selected_id if selected_id in ids else (ids[0] if ids else None)
+    informe_md, informe_path = cargar_informe_por_id(valor)
     return (
-        historial,
-        "",
-        probs,
         cargar_expedientes_md(),
-        cargar_ultimo_informe()
+        informe_md,
+        cargar_ultimo_email(),
+        gr.update(choices=ids, value=valor),
+        informe_path,
     )
 
 
-# Casos de prueba realistas para hacer clic directo en la demo
+def procesar_mensaje(mensaje: str, historial: list, session_id: str):
+    """Callback principal de Gradio con session_id aislado por usuario."""
+    historial = historial or []
+    if not mensaje or not mensaje.strip():
+        crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl()
+        return historial, "", {}, crm_md, inf_md, mail_md, dd_upd, inf_file
+
+    resultado = run_pipeline(mensaje, history=historial, session_id=session_id)
+    respuesta_limpia = extract_text_content(resultado["response"])
+
+    historial = historial + [
+        {"role": "user", "content": mensaje},
+        {"role": "assistant", "content": respuesta_limpia},
+    ]
+    probs = resultado["decision"]["probabilities"]
+
+    crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl()
+    return historial, "", probs, crm_md, inf_md, mail_md, dd_upd, inf_file
+
+
+def limpiar_chat():
+    """Reinicia el chat y genera un nuevo session_id para empezar otro caso."""
+    return [], "", {}, _new_session_id()
+
+
+def guardar_validacion_hitl(
+    expediente_id: str | None,
+    nuevo_estado: str,
+    ingeniero: str,
+    notas: str,
+):
+    """Permite al ingeniero colegiado aprobar o rechazar un expediente desde la UI."""
+    if not expediente_id:
+        crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl()
+        return "⚠️ Selecciona un expediente válido.", crm_md, inf_md, mail_md, dd_upd, inf_file
+
+    if not ingeniero or not ingeniero.strip():
+        crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl(expediente_id)
+        return "⚠️ Indica el nombre o nº de colegiado del ingeniero revisor.", crm_md, inf_md, mail_md, dd_upd, inf_file
+
+    actualizado = update_expediente(
+        expediente_id=expediente_id,
+        nuevo_estado=nuevo_estado,
+        ingeniero_revisor=ingeniero,
+        notas_validacion=notas,
+    )
+    if not actualizado:
+        crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl()
+        return f"❌ No se encontró el expediente {expediente_id}.", crm_md, inf_md, mail_md, dd_upd, inf_file
+
+    crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl(expediente_id)
+    return (
+        f"✅ Expediente **{expediente_id}** actualizado a `{actualizado['estado']}` por **{actualizado['revisado_por']}**.",
+        crm_md,
+        inf_md,
+        mail_md,
+        dd_upd,
+        inf_file,
+    )
+
+
+def seleccionar_expediente(expediente_id: str | None):
+    informe_md, informe_path = cargar_informe_por_id(expediente_id)
+    exp = get_expediente(expediente_id) if expediente_id else None
+    resumen = (
+        f"Estado actual: `{exp['estado']}` | Dictamen: **{exp['dictamen_preliminar']}** | "
+        f"Licencia: **{exp['presupuesto_total_eur']:.2f} €**"
+        if exp
+        else ""
+    )
+    return informe_md, informe_path, resumen
+
+
 EJEMPLOS = [
     [
         "Hola, un cliente quiere abrir una cafetería con cocina (plancha y freidora) en un local de 85 m². Tiene altura libre de 2,40 m, un escalón de 12 cm en la entrada, viviendas arriba y NO tiene salida de humos a cubierta. ¿Es viable y cuánto costaría?"
@@ -79,16 +186,18 @@ EJEMPLOS = [
     ],
     [
         "¿Cuál es la mejor receta para hacer gazpacho andaluz?"
-    ]
+    ],
 ]
 
 
-with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:    
+with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
+    session_state = gr.State(_new_session_id)
+
     gr.Markdown(
         """
         # 🏗️ AdecúaTech Ingeniería S.L. — Copiloto de Viabilidad y Licencias
         **Asistente inteligente para estudios previos de apertura de locales (CTE + Ordenanzas Municipales)**  
-        *Arquitectura: Modelo de Decisión (Transformers) + RAG (ChromaDB) + DeepAgents (OpenRouter) + Observabilidad (Langfuse)*
+        *Arquitectura: Modelo de Decisión (mDeBERTa-v3) + RAG Híbrido (ChromaDB) + DeepAgents (OpenRouter) + CRM SQLite + Langfuse*
         """
     )
 
@@ -96,55 +205,111 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         # Columna izquierda: Chat principal
         with gr.Column(scale=3):
             chatbot = gr.Chatbot(
-            label="Consulta Técnica / Estudio de Viabilidad",
-            height=500
+                label="Consulta Técnica / Estudio de Viabilidad",
+                height=520,
             )
             with gr.Row():
                 txt_input = gr.Textbox(
-                    placeholder="Describe el local (actividad, m², altura, salida de humos, acceso...) o pregunta una duda normativa...",
+                    placeholder="Describe el local (actividad, m², altura, salida de humos, acceso...) o pega una URL...",
                     show_label=False,
-                    scale=4
+                    scale=4,
                 )
                 btn_enviar = gr.Button("Analizar", variant="primary", scale=1)
+                btn_limpiar = gr.Button("🗑️ Nueva", scale=1)
 
             gr.Examples(
                 examples=EJEMPLOS,
                 inputs=txt_input,
-                label="Casos de prueba rápidos (haz clic para rellenar)"
+                label="Casos de prueba rápidos (haz clic para rellenar)",
             )
 
-        # Columna derecha: Telemetría, Decisión y Acciones Autónomas (Human-in-the-Loop)
+        # Columna derecha: Telemetría, Decisión y Flujo Human-in-the-Loop
         with gr.Column(scale=2):
             gr.Markdown("### 🧠 1. Modelo de Decisión (Triaje Inicial)")
             lbl_decision = gr.Label(
                 label="Distribución de Probabilidad (mDeBERTa-v3)",
-                num_top_classes=3
+                num_top_classes=3,
             )
 
-            gr.Markdown("### 📂 2. Acciones Autónomas y Revisión Humana")
+            gr.Markdown("### 📂 2. Acciones Autónomas y Revisión Humana (HITL)")
             with gr.Tabs():
-                with gr.Tab("📄 Último Borrador de Informe"):
+                with gr.Tab("📄 Borrador de Informe"):
                     out_informe = gr.Markdown(value=cargar_ultimo_informe)
-                with gr.Tab("🗄️ CRM Expedientes (JSON)"):
+                    file_informe = gr.File(
+                        label="Descargar Borrador (.md)",
+                        value=cargar_ruta_ultimo_informe,
+                        interactive=False,
+                    )
+                with gr.Tab("✉️ Último Email"):
+                    out_email = gr.Markdown(value=cargar_ultimo_email)
+                with gr.Tab("🗄️ CRM Expedientes (SQLite)"):
                     out_crm = gr.Markdown(value=cargar_expedientes_md)
+                with gr.Tab("✅ Validación Ingeniero"):
+                    dd_expedientes = gr.Dropdown(
+                        label="Expediente a revisar",
+                        choices=listar_ids_expedientes(),
+                        value=listar_ids_expedientes()[0] if listar_ids_expedientes() else None,
+                    )
+                    lbl_exp_info = gr.Markdown(value="")
+                    radio_estado = gr.Radio(
+                        label="Resolución del Ingeniero Colegiado",
+                        choices=["APROBADO_INGENIERO", "EN_SUBSANACION", "RECHAZADO_INVIABLE"],
+                        value="APROBADO_INGENIERO",
+                    )
+                    txt_ingeniero = gr.Textbox(
+                        label="Ingeniero Revisor (Nombre / Nº Colegiado)",
+                        placeholder="Ej. Laura Gómez - Colegiada nº 4821",
+                    )
+                    txt_notas = gr.Textbox(
+                        label="Notas técnicas de validación",
+                        placeholder="Observaciones tras revisión o visita in situ...",
+                        lines=2,
+                    )
+                    btn_validar = gr.Button("Guardar Resolución en CRM", variant="secondary")
+                    lbl_validacion_msg = gr.Markdown(value="")
 
-            btn_refrescar = gr.Button("🔄 Refrescar archivos generados", size="sm")
+            btn_refrescar = gr.Button("🔄 Refrescar CRM y documentos", size="sm")
 
-    # Eventos
+    outputs_panel = [
+        chatbot,
+        txt_input,
+        lbl_decision,
+        out_crm,
+        out_informe,
+        out_email,
+        dd_expedientes,
+        file_informe,
+    ]
+
     btn_enviar.click(
         fn=procesar_mensaje,
-        inputs=[txt_input, chatbot],
-        outputs=[chatbot, txt_input, lbl_decision, out_crm, out_informe]
+        inputs=[txt_input, chatbot, session_state],
+        outputs=outputs_panel,
     )
     txt_input.submit(
         fn=procesar_mensaje,
-        inputs=[txt_input, chatbot],
-        outputs=[chatbot, txt_input, lbl_decision, out_crm, out_informe]
+        inputs=[txt_input, chatbot, session_state],
+        outputs=outputs_panel,
+    )
+    btn_limpiar.click(
+        fn=limpiar_chat,
+        inputs=[],
+        outputs=[chatbot, txt_input, lbl_decision, session_state],
+    )
+    btn_validar.click(
+        fn=guardar_validacion_hitl,
+        inputs=[dd_expedientes, radio_estado, txt_ingeniero, txt_notas],
+        outputs=[lbl_validacion_msg, out_crm, out_informe, out_email, dd_expedientes, file_informe],
+    )
+    dd_expedientes.change(
+        fn=seleccionar_expediente,
+        inputs=[dd_expedientes],
+        outputs=[out_informe, file_informe, lbl_exp_info],
     )
     btn_refrescar.click(
-        fn=lambda: (cargar_expedientes_md(), cargar_ultimo_informe()),
+        fn=lambda: _estado_panel_hitl(),
         inputs=[],
-        outputs=[out_crm, out_informe]
+        outputs=[out_crm, out_informe, out_email, dd_expedientes, file_informe],
     )
 
 if __name__ == "__main__":

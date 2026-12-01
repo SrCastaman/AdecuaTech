@@ -3,3 +3,6 @@
 __pycache__/
 chroma_db/
 outputs/
+*.db
+*.db-wal
+*.db-shm
