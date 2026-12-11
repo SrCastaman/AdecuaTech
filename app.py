@@ -13,9 +13,6 @@ except ImportError:
         check=False,
     )
 
-if not os.path.exists("/root/.cache/ms-playwright"):
-    subprocess.run(["patchright", "install", "chromium"], check=False)
-
 import gradio as gr
 
 from src.agent import extract_text_content, run_pipeline
@@ -371,7 +368,9 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
 
 def _launch_kwargs() -> dict:
     """Configura red y autenticación opcional por variables de entorno."""
-    kwargs = {"theme": gr.themes.Soft()}
+    kwargs = {"theme": gr.themes.Soft(),
+              "ssr_mode": False,
+              }
 
     auth_user = os.getenv("GRADIO_AUTH_USER", "").strip()
     auth_password = os.getenv("GRADIO_AUTH_PASSWORD", "").strip()
