@@ -6,3 +6,4 @@ outputs/
 *.db
 *.db-wal
 *.db-shm
+*.png
