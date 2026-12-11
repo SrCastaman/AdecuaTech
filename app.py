@@ -185,18 +185,18 @@ def seleccionar_expediente(expediente_id: str | None):
         if exp
         else ""
     )
-    return informe_md, informe_path, resumen
+    return informe_md, informe_md, informe_path, resumen
 
 
 EJEMPLOS = [
     [
-        "Hola, un cliente quiere abrir una cafetería con cocina (plancha y freidora) en un local de 85 m². Tiene altura libre de 2,40 m, un escalón de 12 cm en la entrada, viviendas arriba y NO tiene salida de humos a cubierta. ¿Es viable y cuánto costaría?"
+        "Analiza este local para abrir una cafetería con cocina (plancha y freidora): https://www.tecnocasa.es/venta/local-comercial/cadiz/cadiz/678797.html"
     ],
     [
-        "Queremos montar una tienda de ropa de 75 m² a pie de calle (sin escalones), con altura libre de 2,70 m y aseo estándar ya instalado. ¿Cumple normativa y cuál sería el presupuesto de licencia?"
+        "Queremos abrir un gimnasio de 240 m² en un local a pie de calle con viviendas encima. Tiene un escalón de 14 cm en la entrada y no sabemos si tiene aseo adaptado ni salida de humos. ¿Es viable y cuánto costaría?"
     ],
     [
-        "¿Qué aislamiento acústico exige el CTE para un gimnasio con música si hay viviendas encima?"
+        "¿Qué aislamiento acústico (dBA) y requisitos de accesibilidad exige el CTE para un local comercial de más de 100 m²?"
     ],
     [
         "¿Cuál es la mejor receta para hacer gazpacho andaluz?"
@@ -215,58 +215,64 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         """
     )
 
-    with gr.Row():
-        # Columna izquierda: Chat principal
-        with gr.Column(scale=3):
-            chatbot = gr.Chatbot(
-                label="Consulta Técnica / Estudio de Viabilidad",
-                height=520,
-            )
+    with gr.Tabs():
+        with gr.Tab("💬 Copiloto de Viabilidad"):
             with gr.Row():
-                txt_input = gr.Textbox(
-                    placeholder="Describe el local (actividad, m², altura, salida de humos, acceso...) o pega una URL...",
-                    show_label=False,
-                    scale=4,
-                )
-                btn_enviar = gr.Button("Analizar", variant="primary", scale=1)
-                btn_limpiar = gr.Button("🗑️ Nueva", scale=1)
+                # Columna izquierda: Chat principal
+                with gr.Column(scale=3):
+                    chatbot = gr.Chatbot(
+                        label="Consulta Técnica / Estudio de Viabilidad",
+                        height=520,
+                    )
+                    with gr.Row():
+                        txt_input = gr.Textbox(
+                            placeholder="Describe el local (actividad, m², altura, salida de humos, acceso...) o pega una URL...",
+                            show_label=False,
+                            scale=4,
+                        )
+                        btn_enviar = gr.Button("Analizar", variant="primary", scale=1)
+                        btn_limpiar = gr.Button("🗑️ Nueva", scale=1)
 
-            gr.Examples(
-                examples=EJEMPLOS,
-                inputs=txt_input,
-                label="Casos de prueba rápidos (haz clic para rellenar)",
-            )
+                    gr.Examples(
+                        examples=EJEMPLOS,
+                        inputs=txt_input,
+                        label="Casos de prueba rápidos (haz clic para rellenar)",
+                    )
 
-        # Columna derecha: Telemetría, Decisión y Flujo Human-in-the-Loop
-        with gr.Column(scale=2):
-            gr.Markdown("### 🧠 1. Modelo de Decisión (Triaje Inicial)")
-            lbl_decision = gr.Label(
-                label="Distribución de Probabilidad (mDeBERTa-v3)",
-                num_top_classes=3,
-            )
-
-            gr.Markdown("### 📂 2. Acciones Autónomas y Revisión Humana (HITL)")
-            with gr.Tabs():
-                with gr.Tab("📄 Borrador de Informe"):
+                # Columna derecha: Telemetría del modelo y vista rápida del borrador
+                with gr.Column(scale=2):
+                    gr.Markdown("### 🧠 Modelo de Decisión (Triaje Inicial)")
+                    lbl_decision = gr.Label(
+                        label="Distribución de Probabilidad (mDeBERTa-v3)",
+                        num_top_classes=3,
+                    )
+                    gr.Markdown("### 📄 Borrador de Informe Activo")
                     out_informe = gr.Markdown(value=cargar_ultimo_informe)
                     file_informe = gr.File(
                         label="Descargar Borrador (.md)",
                         value=cargar_ruta_ultimo_informe,
                         interactive=False,
                     )
-                with gr.Tab("✉️ Último Email"):
-                    out_email = gr.Markdown(value=cargar_ultimo_email)
-                with gr.Tab("🗄️ CRM Expedientes (SQLite)"):
-                    out_crm = gr.Markdown(value=cargar_expedientes_md)
-                with gr.Tab("✅ Validación Ingeniero"):
-                    dd_expedientes = gr.Dropdown(
-                        label="Expediente a revisar",
-                        choices=listar_ids_expedientes(),
-                        value=listar_ids_expedientes()[0] if listar_ids_expedientes() else None,
-                    )
-                    lbl_exp_info = gr.Markdown(value="")
+
+        with gr.Tab("✅ Revisión Ingeniero (HITL)"):
+            with gr.Row():
+                dd_expedientes = gr.Dropdown(
+                    label="Seleccionar Expediente",
+                    choices=listar_ids_expedientes(),
+                    value=listar_ids_expedientes()[0] if listar_ids_expedientes() else None,
+                    scale=3,
+                )
+                btn_refrescar = gr.Button("🔄 Refrescar datos", size="sm", scale=1)
+            lbl_exp_info = gr.Markdown(value="")
+
+            with gr.Row():
+                with gr.Column(scale=3):
+                    gr.Markdown("### 📄 Borrador del Expediente Seleccionado")
+                    out_informe_hitl = gr.Markdown(value=cargar_ultimo_informe)
+                with gr.Column(scale=2):
+                    gr.Markdown("### ✍️ Resolución del Ingeniero Colegiado")
                     radio_estado = gr.Radio(
-                        label="Resolución del Ingeniero Colegiado",
+                        label="Resolución",
                         choices=["APROBADO_INGENIERO", "EN_SUBSANACION", "RECHAZADO_INVIABLE"],
                         value="APROBADO_INGENIERO",
                     )
@@ -277,12 +283,19 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
                     txt_notas = gr.Textbox(
                         label="Notas técnicas de validación",
                         placeholder="Observaciones tras revisión o visita in situ...",
-                        lines=2,
+                        lines=3,
                     )
-                    btn_validar = gr.Button("Guardar Resolución en CRM", variant="secondary")
+                    btn_validar = gr.Button("Guardar Resolución en CRM", variant="primary")
                     lbl_validacion_msg = gr.Markdown(value="")
 
-            btn_refrescar = gr.Button("🔄 Refrescar CRM y documentos", size="sm")
+        with gr.Tab("🗄️ CRM y Emails"):
+            with gr.Row():
+                with gr.Column(scale=1):
+                    gr.Markdown("### 🗄️ CRM Expedientes (SQLite)")
+                    out_crm = gr.Markdown(value=cargar_expedientes_md)
+                with gr.Column(scale=1):
+                    gr.Markdown("### ✉️ Último Email Comercial")
+                    out_email = gr.Markdown(value=cargar_ultimo_email)
 
     outputs_panel = [
         chatbot,
@@ -299,11 +312,19 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         fn=procesar_mensaje,
         inputs=[txt_input, chatbot, session_state],
         outputs=outputs_panel,
+    ).then(
+        fn=lambda inf: inf,
+        inputs=[out_informe],
+        outputs=[out_informe_hitl],
     )
     txt_input.submit(
         fn=procesar_mensaje,
         inputs=[txt_input, chatbot, session_state],
         outputs=outputs_panel,
+    ).then(
+        fn=lambda inf: inf,
+        inputs=[out_informe],
+        outputs=[out_informe_hitl],
     )
     btn_limpiar.click(
         fn=limpiar_chat,
@@ -314,16 +335,24 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         fn=guardar_validacion_hitl,
         inputs=[dd_expedientes, radio_estado, txt_ingeniero, txt_notas],
         outputs=[lbl_validacion_msg, out_crm, out_informe, out_email, dd_expedientes, file_informe],
+    ).then(
+        fn=lambda inf: inf,
+        inputs=[out_informe],
+        outputs=[out_informe_hitl],
     )
     dd_expedientes.change(
         fn=seleccionar_expediente,
         inputs=[dd_expedientes],
-        outputs=[out_informe, file_informe, lbl_exp_info],
+        outputs=[out_informe, out_informe_hitl, file_informe, lbl_exp_info],
     )
     btn_refrescar.click(
         fn=lambda: _estado_panel_hitl(),
         inputs=[],
         outputs=[out_crm, out_informe, out_email, dd_expedientes, file_informe],
+    ).then(
+        fn=lambda inf: inf,
+        inputs=[out_informe],
+        outputs=[out_informe_hitl],
     )
 
 def _launch_kwargs() -> dict:

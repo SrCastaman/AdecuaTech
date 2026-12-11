@@ -1,3 +1,14 @@
+---
+title: AdecúaTech Copiloto Licencias
+emoji: 🏗️
+colorFrom: blue
+colorTo: indigo
+sdk: gradio
+sdk_version: 5.23.0
+app_file: app.py
+pinned: false
+---
+
 # AdecúaTech Ingeniería S.L. — Copiloto de Viabilidad y Licencias
 
 Asistente agéntico para estudios previos de viabilidad normativa (Código Técnico de la Edificación -CTE- y ordenanzas municipales), cálculo determinista de presupuestos de licencia y obra de adaptación (PEM), captación de locales desde URL y gestión de expedientes con validación **Human-in-the-Loop**.
@@ -142,6 +153,16 @@ python -m unittest discover -s tests -v
 3. El ingeniero colegiado revisa el expediente en la pestaña **Validación Ingeniero**.
 4. Al guardar la resolución, SQLite cambia de estado y el borrador Markdown refleja el revisor, la fecha y las notas.
 5. El email al cliente solo debe enviarse después de la aprobación humana.
+
+## Trazas de Observabilidad (Langfuse)
+
+| Caso de prueba | Descripción | Enlace público |
+| :--- | :--- | :--- |
+| 1. Captación web + Viabilidad | Análisis de local para cafetería desde URL | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/9be34748f24a1cc7f770f274b6f2ad56?observation=b95b3a637b6aba84) |
+| 2. Local > 100 m² + Obra | Gimnasio de 240 m² (accesibilidad, obra y verificación *in situ*) | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/1bf4ccf0950af35dc6a6fd48d4a38822?observation=aaf3426f7f802a07) |
+| 3. Consulta normativa (RAG) | Aislamiento acústico y requisitos del CTE | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/e717a4f6c64b94b816e165b25dde620e?observation=abe2cb91b9c438f6) |
+| 4. Fuera de dominio | Pregunta de gazpacho (filtrado temprano / rechazo) | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/fff6ca80290ca6ae64224bdf0ab8ed7d?observation=e685d121d9aa51e7) |
+| 5. Comunicación HITL | Redacción de correo tras aprobación del ingeniero | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/c4a2b196f25689bd8cee65f558b04b5e?observation=b740729d0aaaaa3a) |
 
 ## Estructura
 

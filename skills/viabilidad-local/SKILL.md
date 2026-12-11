@@ -20,7 +20,9 @@ Para hacer un estudio completo necesitas al menos:
 - **Superficie del local en m²**.
 - **Características básicas** (altura libre, salida de humos, escalones en entrada, viviendas colindantes).
 
-*Si falta la actividad o los m², pídelos amablemente antes de abrir expediente. Si tienes actividad y m² pero faltan detalles secundarios (ej. altura o escalones), realiza el estudio asumiendo cumplimiento estándar pero adviértelo en los puntos a revisar.*
+*Si falta la actividad o los m², pídelos amablemente antes de abrir expediente. Si tienes actividad y m² pero faltan detalles secundarios (ej. altura libre o existencia de aseo adaptado PMR en un anuncio web), realiza el estudio asumiendo cumplimiento estándar, pero márcalos explícitamente como **verificación prioritaria en la visita técnica in situ** dentro del informe y la respuesta.*
+
+> **Regla técnica (> 100 m²):** Si el local supera los **100 m²** de superficie útil, recuerda que `CTE DB-SUA 9` y `CTE DB-SI` suelen exigir **aseo accesible PMR obligatorio** y dotación básica contra incendios (**extintores y alumbrado de emergencia**), por lo que debes verificarlo en el análisis y en el cálculo de obra si no consta que ya disponga de ellos.
 
 ### Paso 2: Consulta Normativa (RAG)
 Llama a `buscar_normativa_y_tarifas` realizando las consultas necesarias para verificar:

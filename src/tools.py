@@ -756,12 +756,14 @@ def generar_borrador_email_cliente(
         return f"ERROR: No existe el expediente {clean_id} en el CRM."
 
     estado_actual = expediente["estado"]
-    aviso_revision = ""
-    if estado_actual == "PENDIENTE_REVISION_INGENIERO":
-        aviso_revision = (
-            "> ⚠️ **AVISO INTERNO:** Este borrador se genera con el expediente aún en estado "
-            "`PENDIENTE_REVISION_INGENIERO`. No enviar al cliente hasta obtener aprobación del Ingeniero Colegiado.\n\n"
+    if estado_actual != "APROBADO_INGENIERO":
+        return (
+            f"BLOQUEO HITL: No se puede generar el borrador de email para el expediente {clean_id} "
+            f"porque su estado actual es '{estado_actual}'. "
+            "Debe ser aprobado primero por un ingeniero colegiado (estado 'APROBADO_INGENIERO') "
+            "desde la pestaña 'Revisión Ingeniero (HITL)'."
         )
+    aviso_revision = ""
 
     nombre_archivo = f"Email_{clean_id}.md"
     ruta_archivo = os.path.join(EMAILS_DIR, nombre_archivo)
