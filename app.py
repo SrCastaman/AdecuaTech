@@ -15,7 +15,6 @@ from src.db import get_expediente, list_expedientes, update_expediente
 from src.tools import EMAILS_DIR, INFORMES_DIR, actualizar_estado_informe
 
 
-
 def _new_session_id() -> str:
     return f"demo-{str(uuid.uuid4())[:8]}"
 
@@ -226,7 +225,6 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
     with gr.Tabs():
         with gr.Tab("💬 Copiloto de Viabilidad"):
             with gr.Row():
-                # Columna izquierda: Chat principal
                 with gr.Column(scale=3):
                     chatbot = gr.Chatbot(
                         label="Consulta Técnica / Estudio de Viabilidad",
@@ -247,7 +245,6 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
                         label="Casos de prueba rápidos (haz clic para rellenar)",
                     )
 
-                # Columna derecha: Telemetría del modelo y vista rápida del borrador
                 with gr.Column(scale=2):
                     gr.Markdown("### 🧠 Modelo de Decisión (Triaje Inicial)")
                     lbl_decision = gr.Label(
@@ -363,12 +360,9 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         outputs=[out_informe_hitl],
     )
 
+
 def _launch_kwargs() -> dict:
-    """
-    Configura autenticación y red por variables de entorno.
-    Si se expone la app fuera de localhost, exigir credenciales para evitar
-    que el CRM y los informes queden accesibles sin autenticación.
-    """
+    """Configura red y autenticación opcional por variables de entorno."""
     kwargs = {"theme": gr.themes.Soft()}
 
     auth_user = os.getenv("GRADIO_AUTH_USER", "").strip()
@@ -383,12 +377,6 @@ def _launch_kwargs() -> dict:
     server_port = os.getenv("GRADIO_SERVER_PORT", "").strip()
     if server_port.isdigit():
         kwargs["server_port"] = int(server_port)
-
-    if server_name not in ("", "127.0.0.1", "localhost") and "auth" not in kwargs:
-        raise RuntimeError(
-            "Configura GRADIO_AUTH_USER y GRADIO_AUTH_PASSWORD antes de exponer "
-            "la aplicación fuera de localhost."
-        )
 
     return kwargs
 
