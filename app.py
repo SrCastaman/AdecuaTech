@@ -1,11 +1,19 @@
 import glob
 import json
 import os
+import subprocess
 import uuid
 import gradio as gr
+
+try:
+    subprocess.run(["patchright", "install", "chromium"], check=False)
+except Exception:
+    pass
+
 from src.agent import extract_text_content, run_pipeline
 from src.db import get_expediente, list_expedientes, update_expediente
 from src.tools import EMAILS_DIR, INFORMES_DIR, actualizar_estado_informe
+
 
 
 def _new_session_id() -> str:
