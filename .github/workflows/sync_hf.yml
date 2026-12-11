@@ -17,4 +17,4 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          git push --force https://SrCastaman:$HF_TOKEN@huggingface.co/spaces/SrCastaman/adecuatech-copiloto main
+          git push --force https://SrCastaman:$HF_TOKEN@huggingface.co/spaces/SrCastaman/adecuatech main
