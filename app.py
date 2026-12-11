@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import uuid
+import spaces
 
 try:
     import deepagents  # noqa: F401
@@ -113,7 +114,7 @@ def _estado_panel_hitl(selected_id: str | None = None):
         informe_path,
     )
 
-
+@spaces.GPU
 def procesar_mensaje(mensaje: str, historial: list, session_id: str):
     """Callback principal de Gradio con session_id aislado por usuario."""
     historial = historial or []
