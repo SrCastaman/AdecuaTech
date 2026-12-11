@@ -2,13 +2,21 @@ import glob
 import json
 import os
 import subprocess
+import sys
 import uuid
-import gradio as gr
 
 try:
+    import deepagents  # noqa: F401
+except ImportError:
+    subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--no-deps", "--ignore-requires-python", "deepagents>=0.7.0"],
+        check=False,
+    )
+
+if not os.path.exists("/root/.cache/ms-playwright"):
     subprocess.run(["patchright", "install", "chromium"], check=False)
-except Exception:
-    pass
+
+import gradio as gr
 
 from src.agent import extract_text_content, run_pipeline
 from src.db import get_expediente, list_expedientes, update_expediente
