@@ -42,6 +42,8 @@ def build_agent():
         api_key=api_key,
         base_url="https://openrouter.ai/api/v1",
         temperature=0.1,
+        timeout=120,
+        max_retries=2,
         default_headers={
             "HTTP-Referer": "https://huggingface.co/spaces/adecuatech-agent",
             "X-Title": "AdecuaTech Copiloto Ingenieria",
@@ -79,12 +81,14 @@ def build_agent():
         "Cuando analices un local concreto (actividad y m²), aunque sea un nuevo local dentro de la misma conversación, "
         "ejecuta SIEMPRE `buscar_normativa_y_tarifas` y `calcular_presupuesto_tecnico` "
         "(y `calcular_presupuesto_obra` si requiere obras de adaptación). Luego llama a `registrar_expediente` pasando el "
-        "`presupuesto_total_estimado_eur` exacto (> 0) devuelto por `calcular_presupuesto_tecnico`, y finalmente llama "
+        "`presupuesto_total_estimado_eur` exacto (> 0) devuelto por `calcular_presupuesto_tecnico`, el JSON completo en "
+        "`desglose_json` si está disponible, y finalmente llama "
         "SIEMPRE a `generar_borrador_informe` usando el ID exacto devuelto (`EXP-YYYY-XXXXXX`) antes de responder. "
         "3) 'medidas-correctoras': Si preguntan cómo subsanar defectos (escalones, ruido, aseos), usa `calcular_rampa_accesible`, "
         "`calcular_presupuesto_obra` y `buscar_normativa_y_tarifas`. "
         "4) 'gestion-expedientes': Para aprobar/consultar expedientes y redactar correos al cliente, usa "
         "`consultar_o_actualizar_expediente` y `generar_borrador_email_cliente` (pasando SIEMPRE el ID `EXP-YYYY-XXXXXX`, nunca el estado). "
+        "NUNCA cambies el estado de un expediente sin `ingeniero_revisor`: la aprobación es Human-in-the-Loop y debe hacerla una persona. "
         "REGLAS DE RESPUESTA: "
         "- Responde SIEMPRE en texto Markdown limpio, nunca devuelvas listas/JSON tipo [{'text': ..., 'type': 'text'}]. "
         "- NUNCA inventes enlaces `http://127.0.0.1:7860/...` para los documentos; indica solo la ruta local (`outputs/informes/...` o `outputs/emails/...`) y que pueden verse y descargarse en el panel derecho. "
@@ -121,7 +125,10 @@ def extract_text_content(content: Any) -> str:
         return str(content["text"]).strip()
 
     text = str(content).strip()
-    if text.startswith("[{") and "'text'" in text or text.startswith('[{"') and '"text"' in text:
+    looks_like_serialized_blocks = text.startswith("[{") and (
+        "'text'" in text or '"text"' in text
+    )
+    if looks_like_serialized_blocks:
         for parser in (json.loads, ast.literal_eval):
             try:
                 parsed = parser(text)

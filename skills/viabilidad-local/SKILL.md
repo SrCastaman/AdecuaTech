@@ -33,7 +33,7 @@ Con la clasificación de la actividad (`inocua` o `calificada`), los `m²` y sab
 
 ### Paso 4: Acciones Autónomas (Solo si se analiza un local concreto)
 Cuando hayas evaluado un caso concreto (no una simple pregunta teórica sobre qué dice una ley):
-1. Llama a `registrar_expediente` pasando obligatoriamente el `presupuesto_total_estimado_eur` exacto (> 0) obtenido de `calcular_presupuesto_tecnico` (y `presupuesto_obra_eur` / `municipio` si aplican) para guardar el caso en el CRM de AdecúaTech con su dictamen preliminar (`VIABLE`, `VIABLE_CON_OBRAS` o `INVIABLE_CRITICO`).
+1. Llama a `registrar_expediente` pasando obligatoriamente el `presupuesto_total_estimado_eur` exacto (> 0) obtenido de `calcular_presupuesto_tecnico` (y `presupuesto_obra_eur` / `municipio` si aplican) para guardar el caso en el CRM de AdecúaTech con su dictamen preliminar (`VIABLE`, `VIABLE_CON_OBRAS` o `INVIABLE_CRITICO`). Si tienes el JSON completo del presupuesto, pásalo también en `desglose_json` para conservar el desglose en el CRM.
 2. Llama a `generar_borrador_informe` usando el ID exacto devuelto (`EXP-YYYY-XXXXXX`) para crear el documento técnico en Markdown listo para el ingeniero director.
 
 ### Paso 5: Respuesta al Usuario

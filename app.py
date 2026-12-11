@@ -5,7 +5,7 @@ import uuid
 import gradio as gr
 from src.agent import extract_text_content, run_pipeline
 from src.db import get_expediente, list_expedientes, update_expediente
-from src.tools import EMAILS_DIR, INFORMES_DIR
+from src.tools import EMAILS_DIR, INFORMES_DIR, actualizar_estado_informe
 
 
 def _new_session_id() -> str:
@@ -39,22 +39,23 @@ def _ruta_ultimo_archivo(directorio: str) -> str | None:
     return archivos[0] if archivos else None
 
 
-def cargar_ruta_ultimo_informe() -> str | None:
-    """Devuelve la ruta del borrador del expediente más reciente en SQLite."""
-    ids = listar_ids_expedientes()
-    if ids:
-        _, ruta = cargar_informe_por_id(ids[0])
-        return ruta
+def _ruta_primer_informe_disponible(ids: list[str]) -> str | None:
+    """Busca el informe más reciente que exista realmente en disco."""
+    for expediente_id in ids:
+        ruta = os.path.join(INFORMES_DIR, f"Borrador_{expediente_id}.md")
+        if os.path.exists(ruta):
+            return ruta
     return _ruta_ultimo_archivo(INFORMES_DIR)
 
 
+def cargar_ruta_ultimo_informe() -> str | None:
+    """Devuelve la ruta del borrador más reciente que exista en disco."""
+    return _ruta_primer_informe_disponible(listar_ids_expedientes())
+
+
 def cargar_ultimo_informe() -> str:
-    """Lee el borrador del expediente más reciente en SQLite (o el último .md generado)."""
-    ids = listar_ids_expedientes()
-    if ids:
-        md, _ = cargar_informe_por_id(ids[0])
-        return md
-    ruta = _ruta_ultimo_archivo(INFORMES_DIR)
+    """Lee el borrador más reciente disponible (SQLite o último .md generado)."""
+    ruta = _ruta_primer_informe_disponible(listar_ids_expedientes())
     if not ruta:
         return "*Aún no se ha generado ningún borrador de informe técnico.*"
     with open(ruta, "r", encoding="utf-8") as f:
@@ -151,9 +152,22 @@ def guardar_validacion_hitl(
         crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl()
         return f"❌ No se encontró el expediente {expediente_id}.", crm_md, inf_md, mail_md, dd_upd, inf_file
 
+    ruta_informe = actualizar_estado_informe(
+        expediente_id=expediente_id,
+        estado=actualizado["estado"],
+        ingeniero_revisor=actualizado["revisado_por"] or ingeniero,
+        notas_validacion=notas,
+    )
+    detalle_informe = (
+        f" El borrador `{os.path.basename(ruta_informe)}` también refleja la validación."
+        if ruta_informe
+        else " No se encontró un borrador Markdown que actualizar."
+    )
+
     crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl(expediente_id)
     return (
-        f"✅ Expediente **{expediente_id}** actualizado a `{actualizado['estado']}` por **{actualizado['revisado_por']}**.",
+        f"✅ Expediente **{expediente_id}** actualizado a `{actualizado['estado']}` por "
+        f"**{actualizado['revisado_por']}**.{detalle_informe}",
         crm_md,
         inf_md,
         mail_md,
@@ -312,5 +326,35 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         outputs=[out_crm, out_informe, out_email, dd_expedientes, file_informe],
     )
 
+def _launch_kwargs() -> dict:
+    """
+    Configura autenticación y red por variables de entorno.
+    Si se expone la app fuera de localhost, exigir credenciales para evitar
+    que el CRM y los informes queden accesibles sin autenticación.
+    """
+    kwargs = {"theme": gr.themes.Soft()}
+
+    auth_user = os.getenv("GRADIO_AUTH_USER", "").strip()
+    auth_password = os.getenv("GRADIO_AUTH_PASSWORD", "").strip()
+    if auth_user and auth_password:
+        kwargs["auth"] = (auth_user, auth_password)
+
+    server_name = os.getenv("GRADIO_SERVER_NAME", "").strip()
+    if server_name:
+        kwargs["server_name"] = server_name
+
+    server_port = os.getenv("GRADIO_SERVER_PORT", "").strip()
+    if server_port.isdigit():
+        kwargs["server_port"] = int(server_port)
+
+    if server_name not in ("", "127.0.0.1", "localhost") and "auth" not in kwargs:
+        raise RuntimeError(
+            "Configura GRADIO_AUTH_USER y GRADIO_AUTH_PASSWORD antes de exponer "
+            "la aplicación fuera de localhost."
+        )
+
+    return kwargs
+
+
 if __name__ == "__main__":
-    demo.launch(theme=gr.themes.Soft())
+    demo.launch(**_launch_kwargs())

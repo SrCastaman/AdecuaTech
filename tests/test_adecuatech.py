@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from chromadb import Documents, EmbeddingFunction, Embeddings
 from pydantic import ValidationError
@@ -13,9 +13,12 @@ from src.classifier import should_block_out_of_domain
 from src.db import get_expediente, init_db, insert_expediente, list_expedientes, update_expediente
 from src.rag import NormativaRAG
 from src.tools import (
+    actualizar_estado_informe,
     calcular_presupuesto_obra,
     calcular_presupuesto_tecnico,
     calcular_rampa_accesible,
+    consultar_o_actualizar_expediente,
+    extraer_datos_url_local,
     generar_borrador_email_cliente,
     generar_borrador_informe,
     registrar_expediente,
@@ -195,6 +198,15 @@ class TestToolsAndValidation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_public_url(bad_url)
 
+    def test_scraping_blocks_redirect_to_private_host(self):
+        fake_response = Mock()
+        fake_response.status_code = 302
+        fake_response.headers = {"location": "http://127.0.0.1/"}
+        with patch("src.tools.cffi_requests.get", return_value=fake_response) as mock_get:
+            resultado = extraer_datos_url_local.invoke({"url": "http://93.184.216.34/"})
+        self.assertTrue(resultado.startswith("URL_INVALIDA:"))
+        self.assertEqual(mock_get.call_count, 1)
+
     def test_email_and_report_reject_invalid_ids(self):
         msg_email = generar_borrador_email_cliente.invoke({
             "expediente_id": "PENDIENTE_REVISION_INGENIERO",
@@ -224,6 +236,44 @@ class TestToolsAndValidation(unittest.TestCase):
                 "riesgos_detectados": "Accesibilidad",
             })
 
+    def test_hitl_requires_engineer_to_change_state(self):
+        resultado = consultar_o_actualizar_expediente.invoke({
+            "expediente_id": "EXP-2026-AAAAAA",
+            "nuevo_estado": "APROBADO_INGENIERO",
+            "ingeniero_revisor": "",
+            "notas_validacion": "",
+        })
+        self.assertTrue(resultado.startswith("ERROR:"))
+        self.assertIn("ingeniero_revisor", resultado)
+
+    def test_actualizar_estado_informe_refleja_revision(self):
+        import src.tools as tools_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ruta = os.path.join(tmpdir, "Borrador_EXP-2026-AAAAAA.md")
+            with open(ruta, "w", encoding="utf-8") as f:
+                f.write(
+                    "# INFORME\n"
+                    "**Estado del documento:** ⚠️ BORRADOR PRELIMINAR\n\n"
+                    "Contenido técnico.\n"
+                )
+
+            with patch.object(tools_mod, "INFORMES_DIR", tmpdir):
+                ruta_actualizada = actualizar_estado_informe(
+                    expediente_id="EXP-2026-AAAAAA",
+                    estado="APROBADO_INGENIERO",
+                    ingeniero_revisor="Laura Gómez - Col. 4821",
+                    notas_validacion="Validado en visita técnica.",
+                )
+
+            self.assertEqual(ruta_actualizada, ruta)
+            with open(ruta, "r", encoding="utf-8") as f:
+                contenido = f.read()
+            self.assertIn("APROBADO POR INGENIERO COLEGIADO", contenido)
+            self.assertIn("Laura Gómez - Col. 4821", contenido)
+            self.assertIn("Validado en visita técnica.", contenido)
+            self.assertNotIn("BORRADOR PRELIMINAR", contenido)
+
     def test_registrar_expediente_creates_provisional_report(self):
         import src.tools as tools_mod
 
@@ -244,8 +294,18 @@ class TestToolsAndValidation(unittest.TestCase):
                     "dictamen_preliminar": "VIABLE",
                     "presupuesto_total_eur": 966.5,
                     "riesgos_detectados": "Cumple altura libre y aseo.",
+                    "desglose_json": json.dumps({
+                        "honorarios_ingenieria_sin_iva": 650.0,
+                        "presupuesto_total_estimado_eur": 966.5,
+                    }),
                 })
                 self.assertIn("SIGUIENTE PASO OBLIGATORIO", res)
+                expediente_id = res.split("ID: ", 1)[1].split(" ", 1)[0]
+                guardado = get_expediente(expediente_id, db_path=db_path)
+                self.assertEqual(
+                    guardado["desglose_presupuesto"]["presupuesto_total_estimado_eur"],
+                    966.5,
+                )
                 files = os.listdir(informes_dir)
                 self.assertEqual(len(files), 1)
                 self.assertTrue(files[0].startswith("Borrador_EXP-"))
@@ -281,6 +341,26 @@ class TestClassifierAndAgentIsolation(unittest.TestCase):
 
             agent = build_agent()
             self.assertIsNotNone(agent)
+
+    def test_skill_frontmatter_names_match_directories(self):
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        skills_root = os.path.join(project_root, "skills")
+        for directory in sorted(os.listdir(skills_root)):
+            skill_path = os.path.join(skills_root, directory, "SKILL.md")
+            if not os.path.isfile(skill_path):
+                continue
+            with open(skill_path, "r", encoding="utf-8") as f:
+                contenido = f.read()
+            nombre = ""
+            for line in contenido.splitlines():
+                if line.startswith("name:"):
+                    nombre = line.split(":", 1)[1].strip()
+                    break
+            self.assertEqual(
+                nombre,
+                directory,
+                f"El name '{nombre}' de {skill_path} debe coincidir con el directorio '{directory}'.",
+            )
 
     def test_extract_text_content_unwraps_gradio_and_serialized_blocks(self):
         # Lista de bloques de Gradio 6 / LangChain

@@ -9,4 +9,5 @@ Usa este protocolo cuando el usuario pida consultar un expediente existente (`EX
 
 ## Flujo de Trabajo
 1. **Consulta / Actualización:** Usa `consultar_o_actualizar_expediente` para leer los datos actuales del expediente (`EXP-YYYY-XXXXXX` o `'TODOS'`) o cambiar su estado (`APROBADO_INGENIERO`, `RECHAZADO_INVIABLE`, `EN_SUBSANACION`).
+   - **Regla HITL:** para cambiar el estado es obligatorio pasar `ingeniero_revisor` (nombre o nº de colegiado). Si el usuario no lo facilita, pídelo y no actualices el expediente.
 2. **Borrador de Email:** Si el expediente está aprobado o el usuario pide preparar la comunicación al cliente, llama a `generar_borrador_email_cliente` pasando obligatoriamente el `expediente_id` exacto (`EXP-YYYY-XXXXXX`), **nunca** el estado del expediente.

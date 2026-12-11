@@ -3,16 +3,17 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import uuid
 from datetime import datetime
 from typing import Literal
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 from langchain_core.tools import tool
 from patchright.sync_api import sync_playwright
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.db import (
     EXPEDIENTES_DB_FILE,
@@ -40,6 +41,14 @@ VALID_ESTADOS = {
     "EN_SUBSANACION",
 }
 ANTI_BOT_KEYWORDS = ("captcha", "datadome", "verify you are human", "attention required! | cloudflare")
+MAX_REDIRECTS = 5
+MAX_SCRAPE_CHARS = 4000
+ESTADO_DOCUMENTO_TEXTO = {
+    "PENDIENTE_REVISION_INGENIERO": "⚠️ BORRADOR PRELIMINAR AUTOMATIZADO — PENDIENTE DE REVISIÓN Y FIRMA POR INGENIERO COLEGIADO",
+    "APROBADO_INGENIERO": "✅ APROBADO POR INGENIERO COLEGIADO — Documento validado",
+    "EN_SUBSANACION": "⚠️ EN SUBSANACIÓN — Pendiente de correcciones",
+    "RECHAZADO_INVIABLE": "❌ RECHAZADO — Inviable según revisión del ingeniero",
+}
 
 
 def validate_public_url(url: str) -> str:
@@ -104,28 +113,44 @@ def extraer_datos_url_local(url: str) -> str:
     except ValueError as e:
         return f"URL_INVALIDA: {e}"
 
-    # Paso 1: Intento rápido sin levantar Chromium
+    # Paso 1: Intento rápido sin levantar Chromium.
+    # Se siguen las redirecciones manualmente para validar cada destino ANTES de
+    # solicitar la siguiente URL y evitar SSRF por redirect.
     try:
-        resp = cffi_requests.get(
-            safe_url,
-            impersonate="chrome",
-            timeout=10,
-            allow_redirects=True,
-        )
-        if resp.url:
-            validate_public_url(str(resp.url))
-        if resp.status_code == 200 and resp.text:
+        current_url = safe_url
+        resp = None
+        for _ in range(MAX_REDIRECTS + 1):
+            resp = cffi_requests.get(
+                current_url,
+                impersonate="chrome",
+                timeout=10,
+                allow_redirects=False,
+            )
+            if resp.status_code in (301, 302, 303, 307, 308):
+                location = resp.headers.get("location")
+                if not location:
+                    break
+                current_url = urljoin(current_url, location)
+                validate_public_url(current_url)
+                continue
+            break
+
+        if resp is not None and resp.status_code == 200 and resp.text:
             titulo, texto_limpio = _extract_clean_text_from_html(resp.text)
             if not _is_blocked_or_empty(texto_limpio):
                 return (
                     f"URL analizada: {safe_url}\n"
                     f"Título del anuncio: {titulo}\n"
-                    f"Contenido extraído:\n{texto_limpio[:4000]}"
+                    f"Contenido extraído:\n{texto_limpio[:MAX_SCRAPE_CHARS]}"
                 )
+    except ValueError as e:
+        return f"URL_INVALIDA: {e}"
     except Exception:
         pass
 
-    # Paso 2: Fallback con Chromium headless para SPAs o hidratación JS
+    # Paso 2: Fallback con Chromium headless para SPAs o hidratación JS.
+    # Se interceptan todas las peticiones del navegador y se abortan las que
+    # apunten a hosts no públicos, incluidas redirecciones y subrecursos.
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(
@@ -134,6 +159,28 @@ def extraer_datos_url_local(url: str) -> str:
             )
             try:
                 context = browser.new_context(locale="es-ES")
+                validated_hosts: set[str] = set()
+
+                def _guardar_ruta(route):
+                    request_url = route.request.url
+                    parsed_request = urlparse(request_url)
+                    if parsed_request.scheme not in ("http", "https"):
+                        route.continue_()
+                        return
+                    host = (parsed_request.hostname or "").lower()
+                    if host and host in validated_hosts:
+                        route.continue_()
+                        return
+                    try:
+                        validate_public_url(request_url)
+                    except ValueError:
+                        route.abort()
+                        return
+                    if host:
+                        validated_hosts.add(host)
+                    route.continue_()
+
+                context.route("**/*", _guardar_ruta)
                 page = context.new_page()
                 page.goto(safe_url, wait_until="domcontentloaded", timeout=20000)
                 page.wait_for_timeout(2500)
@@ -152,7 +199,7 @@ def extraer_datos_url_local(url: str) -> str:
         return (
             f"URL analizada: {safe_url}\n"
             f"Título del anuncio: {titulo}\n"
-            f"Contenido extraído:\n{texto_limpio[:4000]}"
+            f"Contenido extraído:\n{texto_limpio[:MAX_SCRAPE_CHARS]}"
         )
     except Exception as e:
         return f"ERROR_SCRAPING: No se pudo extraer la URL ({str(e)}). Pide al usuario pegar el texto del anuncio."
@@ -185,6 +232,11 @@ class PresupuestoTecnicoInput(BaseModel):
         default=False,
         description="True si el aforo supera 50 personas o potencia > 10 kW.",
     )
+
+    @field_validator("tipo_actividad", mode="before")
+    @classmethod
+    def _normalizar_tipo_actividad(cls, value: object) -> object:
+        return str(value).strip().lower() if value is not None else value
 
 
 @tool(args_schema=PresupuestoTecnicoInput)
@@ -381,6 +433,15 @@ class RegistrarExpedienteInput(BaseModel):
     riesgos_detectados: str = Field(min_length=3, description="Resumen breve de puntos críticos o incumplimientos.")
     municipio: str = Field(default="", description="Municipio donde se ubica el local (si se conoce).")
     presupuesto_obra_eur: float = Field(default=0.0, ge=0.0, description="PEM estimado de obra de adaptación si aplica.")
+    desglose_json: str = Field(
+        default="",
+        description="JSON exacto devuelto por calcular_presupuesto_tecnico (opcional, para guardar el desglose).",
+    )
+
+    @field_validator("dictamen_preliminar", mode="before")
+    @classmethod
+    def _normalizar_dictamen(cls, value: object) -> object:
+        return str(value).strip().upper() if value is not None else value
 
 
 @tool(args_schema=RegistrarExpedienteInput)
@@ -392,6 +453,7 @@ def registrar_expediente(
     riesgos_detectados: str,
     municipio: str = "",
     presupuesto_obra_eur: float = 0.0,
+    desglose_json: str = "",
 ) -> str:
     """
     Acción autónoma: Registra un nuevo expediente de estudio previo en el CRM interno (SQLite)
@@ -401,17 +463,42 @@ def registrar_expediente(
     if dictamen not in VALID_DICTAMENES:
         return f"Error: dictamen_preliminar debe ser uno de {sorted(VALID_DICTAMENES)}."
 
-    expediente_id = f"EXP-{datetime.now().year}-{str(uuid.uuid4())[:6].upper()}"
-    insert_expediente(
-        expediente_id=expediente_id,
-        actividad=actividad.strip(),
-        superficie_m2=superficie_m2,
-        dictamen_preliminar=dictamen,
-        presupuesto_total_eur=presupuesto_total_eur,
-        riesgos_detectados=riesgos_detectados,
-        municipio=municipio,
-        presupuesto_obra_eur=presupuesto_obra_eur,
-    )
+    desglose_presupuesto = None
+    if desglose_json.strip():
+        try:
+            parsed_desglose = json.loads(desglose_json)
+        except json.JSONDecodeError:
+            return "Error: desglose_json no contiene un JSON válido."
+        if not isinstance(parsed_desglose, dict):
+            return "Error: desglose_json debe ser un objeto JSON."
+        desglose_presupuesto = parsed_desglose
+
+    expediente_id = ""
+    ultimo_error: Exception | None = None
+    for _ in range(5):
+        candidato = f"EXP-{datetime.now().year}-{str(uuid.uuid4())[:6].upper()}"
+        try:
+            insert_expediente(
+                expediente_id=candidato,
+                actividad=actividad.strip(),
+                superficie_m2=superficie_m2,
+                dictamen_preliminar=dictamen,
+                presupuesto_total_eur=presupuesto_total_eur,
+                riesgos_detectados=riesgos_detectados,
+                municipio=municipio,
+                presupuesto_obra_eur=presupuesto_obra_eur,
+                desglose_presupuesto=desglose_presupuesto,
+            )
+            expediente_id = candidato
+            break
+        except sqlite3.IntegrityError as exc:
+            ultimo_error = exc
+
+    if not expediente_id:
+        return (
+            "Error: no se pudo generar un identificador de expediente único tras varios intentos. "
+            f"Detalle: {ultimo_error}"
+        )
 
     # Crear borrador base inmediato para garantizar sincronía con el CRM aunque el LLM omita el paso final
     fecha_hoy = datetime.now().strftime("%d/%m/%Y")
@@ -468,6 +555,11 @@ class GenerarBorradorInformeInput(BaseModel):
     analisis_normativo_detallado: str = Field(min_length=10, description="Análisis de alturas, humos, accesibilidad y acústica.")
     desglose_economico: str = Field(min_length=5, description="Resumen de honorarios, IVA, tasas y presupuesto total.")
     puntos_revision_ingeniero: str = Field(min_length=5, description="Lista de aspectos críticos a validar en visita técnica.")
+
+    @field_validator("dictamen_preliminar", mode="before")
+    @classmethod
+    def _normalizar_dictamen(cls, value: object) -> object:
+        return str(value).strip().upper() if value is not None else value
 
 
 @tool(args_schema=GenerarBorradorInformeInput)
@@ -537,6 +629,61 @@ def generar_borrador_informe(
     return f"Borrador de informe técnico guardado en: outputs/informes/{nombre_archivo}"
 
 
+def actualizar_estado_informe(
+    expediente_id: str,
+    estado: str,
+    ingeniero_revisor: str,
+    notas_validacion: str = "",
+) -> str | None:
+    """
+    Refleja en el borrador Markdown el resultado de la validación humana.
+    No regenera el contenido técnico: actualiza la cabecera de estado y añade
+    un bloque de trazabilidad con revisor, fecha y notas.
+    Devuelve la ruta actualizada o None si el informe no existe.
+    """
+    clean_id = expediente_id.strip().upper()
+    if not EXPEDIENTE_ID_PATTERN.match(clean_id):
+        return None
+
+    ruta_archivo = os.path.join(INFORMES_DIR, f"Borrador_{clean_id}.md")
+    if not os.path.exists(ruta_archivo):
+        return None
+
+    estado_norm = estado.strip().upper()
+    estado_texto = ESTADO_DOCUMENTO_TEXTO.get(
+        estado_norm, f"ESTADO: {estado_norm or 'NO INDICADO'}"
+    )
+    fecha = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    with open(ruta_archivo, "r", encoding="utf-8") as f:
+        contenido = f.read()
+
+    contenido = re.sub(
+        r"\*\*Estado del documento:\*\*.*",
+        f"**Estado del documento:** {estado_texto}",
+        contenido,
+        count=1,
+    )
+    contenido = re.sub(
+        r"\n---\n\n## Validación del Ingeniero Colegiado.*$",
+        "",
+        contenido,
+        flags=re.DOTALL,
+    )
+    contenido = contenido.rstrip() + (
+        "\n\n---\n\n"
+        "## Validación del Ingeniero Colegiado\n"
+        f"- **Estado:** `{estado_norm}`\n"
+        f"- **Revisor:** {ingeniero_revisor.strip() or 'No indicado'}\n"
+        f"- **Fecha:** {fecha}\n"
+        f"- **Notas:** {notas_validacion.strip() or 'Sin notas adicionales.'}\n"
+    )
+
+    with open(ruta_archivo, "w", encoding="utf-8") as f:
+        f.write(contenido)
+    return ruta_archivo
+
+
 @tool
 def consultar_o_actualizar_expediente(
     expediente_id: str,
@@ -560,6 +707,11 @@ def consultar_o_actualizar_expediente(
         estado_norm = nuevo_estado.strip().upper()
         if estado_norm not in VALID_ESTADOS:
             return f"Error: nuevo_estado debe ser uno de {sorted(VALID_ESTADOS)}."
+        if not ingeniero_revisor.strip():
+            return (
+                "ERROR: Para cambiar el estado de un expediente es obligatorio indicar "
+                "`ingeniero_revisor` (nombre o nº de colegiado). La validación es Human-in-the-Loop."
+            )
         updated = update_expediente(
             expediente_id=clean_id,
             nuevo_estado=estado_norm,
