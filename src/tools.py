@@ -9,10 +9,9 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urljoin, urlparse
 
+import requests
 from bs4 import BeautifulSoup
-from curl_cffi import requests as cffi_requests
 from langchain_core.tools import tool
-from patchright.sync_api import sync_playwright
 from pydantic import BaseModel, Field, field_validator
 
 from src.db import (
@@ -104,25 +103,27 @@ def _is_blocked_or_empty(texto_limpio: str) -> bool:
 @tool
 def extraer_datos_url_local(url: str) -> str:
     """
-    Extrae el título y la descripción técnica de un anuncio de local comercial.
-    Valida la URL frente a SSRF, intenta una descarga ligera con curl_cffi y recurre
-    a Patchright (Chromium) si la página requiere renderizado JavaScript.
+    Extrae el título y la descripción técnica de un anuncio público de local comercial.
+    Valida la URL frente a SSRF y realiza una descarga HTTP estándar con requests.
     """
     try:
         safe_url = validate_public_url(url)
     except ValueError as e:
         return f"URL_INVALIDA: {e}"
 
-    # Paso 1: Intento rápido sin levantar Chromium.
     # Se siguen las redirecciones manualmente para validar cada destino ANTES de
     # solicitar la siguiente URL y evitar SSRF por redirect.
     try:
         current_url = safe_url
         resp = None
+        headers = {
+            "User-Agent": "Mozilla/5.0 (compatible; AdecuaTechBot/1.0)",
+            "Accept-Language": "es-ES,es;q=0.9",
+        }
         for _ in range(MAX_REDIRECTS + 1):
-            resp = cffi_requests.get(
+            resp = requests.get(
                 current_url,
-                impersonate="chrome",
+                headers=headers,
                 timeout=10,
                 allow_redirects=False,
             )
@@ -143,64 +144,12 @@ def extraer_datos_url_local(url: str) -> str:
                     f"Título del anuncio: {titulo}\n"
                     f"Contenido extraído:\n{texto_limpio[:MAX_SCRAPE_CHARS]}"
                 )
+        return (
+            f"ACCESO_BLOQUEADO: El portal ({safe_url}) requiere verificación interactiva o JavaScript. "
+            "Solicita al usuario que copie y pegue el texto de la descripción del anuncio."
+        )
     except ValueError as e:
         return f"URL_INVALIDA: {e}"
-    except Exception:
-        pass
-
-    # Paso 2: Fallback con Chromium headless para SPAs o hidratación JS.
-    # Se interceptan todas las peticiones del navegador y se abortan las que
-    # apunten a hosts no públicos, incluidas redirecciones y subrecursos.
-    try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-dev-shm-usage"],
-            )
-            try:
-                context = browser.new_context(locale="es-ES")
-                validated_hosts: set[str] = set()
-
-                def _guardar_ruta(route):
-                    request_url = route.request.url
-                    parsed_request = urlparse(request_url)
-                    if parsed_request.scheme not in ("http", "https"):
-                        route.continue_()
-                        return
-                    host = (parsed_request.hostname or "").lower()
-                    if host and host in validated_hosts:
-                        route.continue_()
-                        return
-                    try:
-                        validate_public_url(request_url)
-                    except ValueError:
-                        route.abort()
-                        return
-                    if host:
-                        validated_hosts.add(host)
-                    route.continue_()
-
-                context.route("**/*", _guardar_ruta)
-                page = context.new_page()
-                page.goto(safe_url, wait_until="domcontentloaded", timeout=20000)
-                page.wait_for_timeout(2500)
-                validate_public_url(page.url)
-                html = page.content()
-            finally:
-                browser.close()
-
-        titulo, texto_limpio = _extract_clean_text_from_html(html)
-        if _is_blocked_or_empty(texto_limpio):
-            return (
-                f"ACCESO_BLOQUEADO: El portal ({safe_url}) requiere verificación interactiva o anti-bot. "
-                "Solicita al usuario que copie y pegue el texto de la descripción del anuncio."
-            )
-
-        return (
-            f"URL analizada: {safe_url}\n"
-            f"Título del anuncio: {titulo}\n"
-            f"Contenido extraído:\n{texto_limpio[:MAX_SCRAPE_CHARS]}"
-        )
     except Exception as e:
         return f"ERROR_SCRAPING: No se pudo extraer la URL ({str(e)}). Pide al usuario pegar el texto del anuncio."
 

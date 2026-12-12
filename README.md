@@ -1,15 +1,3 @@
----
-title: AdecúaTech Copiloto Licencias
-emoji: 🏗️
-colorFrom: blue
-colorTo: indigo
-sdk: gradio
-sdk_version: 6.33.0
-python_version: "3.12"
-app_file: app.py
-pinned: false
----
-
 # AdecúaTech Ingeniería S.L. — Copiloto de Viabilidad y Licencias
 
 Asistente agéntico para estudios previos de viabilidad normativa (Código Técnico de la Edificación -CTE- y ordenanzas municipales), cálculo determinista de presupuestos de licencia y obra de adaptación (PEM), captación de locales desde URL y gestión de expedientes con validación **Human-in-the-Loop**.
@@ -135,11 +123,26 @@ GRADIO_SERVER_PORT=7860
 
 > Si se configura `GRADIO_SERVER_NAME` con una interfaz distinta de `127.0.0.1` o `localhost`, la aplicación exige `GRADIO_AUTH_USER` y `GRADIO_AUTH_PASSWORD` para evitar exponer el CRM y los informes sin autenticación.
 
-## Ejecución
+## Despliegue y Ejecución (Gradio)
+
+1. Crea y activa el entorno virtual e instala las dependencias:
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+2. Configura tu archivo `.env` en la raíz del proyecto (puedes partir de `.env.example`).
+3. Arranca la aplicación:
 
 ```bash
 python app.py
 ```
+
+El servidor levanta la interfaz en `http://127.0.0.1:7860` y genera automáticamente un enlace público temporal (`*.gradio.live`) mediante `share=True`.
+
+- **Vídeo de demostración:** [PENDIENTE: enlace al vídeo de demostración]
 
 ## Tests
 

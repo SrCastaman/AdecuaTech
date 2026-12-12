@@ -1,18 +1,7 @@
 import glob
 import json
 import os
-import subprocess
-import sys
 import uuid
-import spaces
-
-try:
-    import deepagents  # noqa: F401
-except ImportError:
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--no-deps", "--ignore-requires-python", "deepagents>=0.7.0"],
-        check=False,
-    )
 
 import gradio as gr
 
@@ -114,7 +103,6 @@ def _estado_panel_hitl(selected_id: str | None = None):
         informe_path,
     )
 
-@spaces.GPU
 def procesar_mensaje(mensaje: str, historial: list, session_id: str):
     """Callback principal de Gradio con session_id aislado por usuario."""
     historial = historial or []
@@ -390,4 +378,4 @@ def _launch_kwargs() -> dict:
 
 
 if __name__ == "__main__":
-    demo.launch(**_launch_kwargs())
+    demo.launch(share=True, theme=gr.themes.Soft())
