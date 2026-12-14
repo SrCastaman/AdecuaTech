@@ -16,7 +16,7 @@ Asistente agéntico para estudios previos de viabilidad normativa (Código Técn
    - Persistencia concurrente en SQLite (`outputs/expedientes.db`) con migración automática desde `outputs/expedientes.json`.
 5. **Interfaz Gradio + Observabilidad** (`app.py`): sesiones aisladas por `gr.State`, visor de informes, emails, CRM SQLite y panel directo de resolución para el ingeniero colegiado, con trazas en Langfuse.
 
-> Diagrama de arquitectura actual (también disponible como imagen en `diagrama.png`):
+> Diagrama de arquitectura actual:
 
 ```mermaid
 flowchart TB
@@ -142,7 +142,6 @@ python app.py
 
 El servidor levanta la interfaz en `http://127.0.0.1:7860` y genera automáticamente un enlace público temporal (`*.gradio.live`) mediante `share=True`.
 
-- **Vídeo de demostración:** [PENDIENTE: enlace al vídeo de demostración]
 
 ## Tests
 
