@@ -1,170 +1,101 @@
-# AdecúaTech Ingeniería S.L. — Copiloto de Viabilidad y Licencias
+# AdecúaTech Ingeniería · Copiloto de viabilidad y licencias
 
-Asistente agéntico para estudios previos de viabilidad normativa (Código Técnico de la Edificación -CTE- y ordenanzas municipales), cálculo determinista de presupuestos de licencia y obra de adaptación (PEM), captación de locales desde URL y gestión de expedientes con validación **Human-in-the-Loop**.
+AdecúaTech convierte la descripción de un local comercial en un estudio preliminar. El usuario puede pegar un anuncio o describir el negocio, la superficie y los posibles obstáculos. El agente consulta documentación, calcula presupuestos con Python y prepara un expediente para revisión humana.
 
-> **Aviso:** los documentos generados son borradores preliminares. No sustituyen la revisión, firma ni responsabilidad de un ingeniero colegiado.
+> Los documentos son borradores. El profesional responsable comprueba las condiciones reales del inmueble, la normativa municipal vigente y el presupuesto antes de tomar una decisión.
+
+## Instalación en Windows
+
+El entorno de desarrollo usa Python 3.14.10. Las versiones de las dependencias directas están fijadas en [requirements.txt](requirements.txt). Desde PowerShell, en la raíz del proyecto, ejecuta estos comandos para una instalación nueva.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Edita `.env` y configura `OPENROUTER_API_KEY`. Deja sin configurar las variables opcionales que no uses. Arranca la aplicación con el intérprete del entorno virtual.
+
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+Abre la dirección local indicada en la terminal, normalmente http://127.0.0.1:7860. La primera consulta puede tardar mientras se descarga el modelo. OpenRouter requiere conexión y las llamadas pueden generar costes.
+
+## Configuración
+
+| Variable | Uso |
+|---|---|
+| `OPENROUTER_API_KEY` | Clave del proveedor del modelo generativo |
+| `OPENROUTER_MODEL` | Modelo con soporte de herramientas. Por defecto `openai/gpt-4o-mini` |
+| `ADECUATECH_CLASSIFIER` | `shared` por defecto o `nli` para usar el clasificador original |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Trazas opcionales de ejecución |
+| `GRADIO_SERVER_NAME`, `GRADIO_SERVER_PORT` | Dirección y puerto del servidor local |
+| `GRADIO_AUTH_USER`, `GRADIO_AUTH_PASSWORD` | Si se especifican ambos valores se activa el acceso con contraseña a toda la interfaz |
+| `GRADIO_SHARE` | Por defecto `false`. Usa `true` solo si quieres solicitar un enlace temporal público |
+
+Reinicia el proceso después de cambiar la configuración. Mantén las claves fuera del repositorio. Usa datos ficticios en las demostraciones. El historial puede enviarse al proveedor del modelo y las trazas pueden incluir datos de expedientes.
+
+## Cómo utiliza el procesamiento del lenguaje natural
+
+1. **Clasificación de intención.** El sistema distingue estudios de viabilidad, consultas normativas y temas ajenos. El historial ayuda a interpretar seguimientos breves como «¿Y cuánto costaría?». Las consultas claramente ajenas pueden descartarse antes de llamar a OpenRouter.
+2. **Recuperación documental (RAG).** MiniLM representa preguntas y fragmentos de los cinco documentos Markdown como vectores. ChromaDB recupera candidatos por distancia coseno. El sistema los reordena con un 80 % de similitud semántica y un 20 % de coincidencia léxica. Al inicializar el índice, compara hashes SHA-256 para detectar cambios.
+3. **Interpretación y generación.** DeepAgents usa el modelo de OpenRouter y cuatro protocolos en [skills](skills) para decidir qué herramientas necesita. Python calcula importes y dimensiones a partir de los parámetros extraídos. El agente explica los resultados y prepara borradores.
+
+### Memoria y elección del clasificador
+
+- **shared** reutiliza la misma instancia local de MiniLM multilingüe para clasificación y búsqueda. Compara cada mensaje con ejemplos de las tres intenciones y normaliza las mejores similitudes con softmax. Las puntuaciones son relativas y pueden variar con los ejemplos.
+- **nli** carga mDeBERTa para clasificación zero-shot. La búsqueda documental sigue usando MiniLM, por lo que ambos modelos pueden permanecer en memoria. Para recuperar este comportamiento, indica `ADECUATECH_CLASSIFIER=nli` en `.env` y reinicia.
+
+El cambio de clasificador puede modificar las decisiones de filtrado. El modelo generativo sigue ejecutándose en OpenRouter en ambos modos. Cada proceso de Python conserva sus propias instancias.
 
 ## Arquitectura
 
-1. **Modelo de Decisión (Triaje NLI)** (`src/classifier.py`): `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` en CPU para enrutar entre `ESTUDIO_VIABILIDAD`, `CONSULTA_NORMATIVA` y `FUERA_DE_DOMINIO`, con umbral sensible al contexto conversacional.
-2. **RAG Híbrido** (`src/rag.py`): `ChromaDB` con distancia coseno (`hnsw:space: cosine`), embeddings multilingües (`paraphrase-multilingual-MiniLM-L12-v2`), sincronización automática por hash SHA-256 sobre `data/normativa/*.md` y re-ranking léxico-semántico.
-3. **Núcleo Agéntico y Harness** (`src/agent.py`): `DeepAgents` (`create_deep_agent`) conectado a OpenRouter, con `CompositeBackend` aislado (`StateBackend` efímero por defecto y acceso en disco restringido a `/skills/`).
-4. **Herramientas Deterministas y CRM SQLite** (`src/tools.py`, `src/db.py`):
-   - `extraer_datos_url_local`: protección SSRF, descarga con `curl_cffi`, seguimiento manual de redirecciones y fallback JS con `patchright`.
-   - `calcular_presupuesto_tecnico` y `calcular_presupuesto_obra`: cálculo exacto sin depender del LLM.
-   - `calcular_rampa_accesible`: geometría reglamentaria CTE DB-SUA 9 (10% / 8% / 6% y avisos > 55 cm).
-   - Persistencia concurrente en SQLite (`outputs/expedientes.db`) con migración automática desde `outputs/expedientes.json`.
-5. **Interfaz Gradio + Observabilidad** (`app.py`): sesiones aisladas por `gr.State`, visor de informes, emails, CRM SQLite y panel directo de resolución para el ingeniero colegiado, con trazas en Langfuse.
-
-> Diagrama de arquitectura actual:
-
 ```mermaid
-flowchart TB
-    U["Usuario<br/>técnico junior / cliente"] --> G["Interfaz Gradio<br/>sesiones gr.State · auth opcional"]
-    G --> C{"Modelo de decisión zero-shot<br/>mDeBERTa NLI (CPU)"}
-    C -->|Fuera de dominio| R["Respuesta corta<br/>de cortesía"]
-    C -->|Viabilidad / normativa| A
-
-    subgraph CORE["Núcleo agéntico"]
-        direction TB
-        A["Agente DeepAgents + OpenRouter<br/>timeout 120 s · 2 reintentos"]
-        S["Skills /skills/<br/>4 protocolos operativos"]
-        A --> S
-    end
-
-    subgraph G1["Consulta normativa"]
-        T1["buscar_normativa_y_tarifas"]
-    end
-
-    subgraph G2["Cálculo determinista"]
-        direction TB
-        T2["calcular_presupuesto_tecnico"]
-        T3["calcular_presupuesto_obra"]
-        T4["calcular_rampa_accesible"]
-    end
-
-    subgraph G3["Gestión de expedientes"]
-        direction TB
-        T5["registrar_expediente"]
-        T6["generar_borrador_informe"]
-        T7["consultar_o_actualizar_expediente"]
-        T8["generar_borrador_email_cliente"]
-    end
-
-    subgraph G4["Captación de locales"]
-        T9["extraer_datos_url_local<br/>SSRF · redirects · patchright"]
-    end
-
-    A --> G1 & G2 & G3 & G4
-
-    T1 --> CH[("ChromaDB<br/>normativa indexada")]
-    T5 --> DB[("SQLite CRM<br/>outputs/expedientes.db")]
-    T7 --> DB
-    T6 --> MD["Informes Markdown<br/>outputs/informes/"]
-    T8 --> EM["Emails Markdown<br/>outputs/emails/"]
-    T9 --> WEB["Portales inmobiliarios<br/>web pública"]
-
-    A -. trazas .-> LF["Langfuse"]
-
-    MD --> H["Revisión humana<br/>ingeniero colegiado"]
-    DB --> H
-    H -->|"HITL · ingeniero_revisor obligatorio"| DB
-    H -->|"actualiza estado"| MD
-
-    classDef ui fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px,color:#0b1f3a
-    classDef agent fill:#e6f4ea,stroke:#137333,stroke-width:2px,color:#0b2e13
-    classDef tool fill:#fff4e5,stroke:#b06000,stroke-width:2px,color:#3d2600
-    classDef store fill:#f3e8fd,stroke:#7b1fa2,stroke-width:2px,color:#2e0a3d
-    classDef human fill:#fce8e6,stroke:#c5221f,stroke-width:2px,color:#3d0b09
-    classDef external fill:#eceff1,stroke:#546e7a,stroke-width:2px,color:#1c313a
-    classDef group fill:#fafafa,stroke:#9e9e9e,stroke-width:1px,color:#333333
-
-    class U,G ui
-    class C,A,S agent
-    class T1,T2,T3,T4,T5,T6,T7,T8,T9 tool
-    class CH,DB,MD,EM,LF store
-    class R,H human
-    class WEB external
-    class G1,G2,G3,G4,CORE group
+flowchart TD
+    UI[Gradio] --> C{Intención}
+    C -->|Fuera de dominio con confianza suficiente| R[Respuesta local]
+    C -->|Consulta técnica o duda| A[DeepAgents y OpenRouter]
+    A --> W[Anuncios con requests y BeautifulSoup]
+    A --> D[Consulta documental en ChromaDB]
+    A --> P[Presupuestos y rampas en Python]
+    A --> T[Registro pendiente y consulta]
+    T --> DB[(SQLite)]
+    A --> I[Borradores de informe]
+    UI --> H[Revisión Ingeniero]
+    H -->|Resolución humana| DB
+    H --> I
+    DB -->|Solo tras aprobación| E[Borrador de correo]
+    A -.-> L[Langfuse opcional]
 ```
 
-## Requisitos e instalación
+## Demostración y revisión humana
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-patchright install chromium
+1. Pregunta «¿Qué aislamiento acústico se contempla para una cafetería?» y revisa las fuentes recuperadas.
+2. Pide «Estudia un gimnasio de 240 m² con un escalón de 14 cm y sin aseo adaptado. Separa el presupuesto técnico y el de obra». Anota la referencia del expediente y abre su informe.
+3. Solicita la aprobación por chat. La herramienta `consultar_expediente` solo admite un identificador o `TODOS`. El agente puede registrar expedientes pendientes, pero carece de herramienta para aprobar, rechazar o solicitar subsanación. Tampoco puede regenerar un informe que ya figure como revisado.
+4. En **Revisión Ingeniero (HITL)**, selecciona el expediente, revisa el contenido, elige una resolución e indica el revisor. Al guardar, la interfaz actualiza SQLite y el informe disponible.
+5. Solicita un borrador de correo para la referencia aprobada. La herramienta comprueba el estado `APROBADO_INGENIERO` en SQLite. El envío es manual.
+
+**Límite de acceso.** Cualquier persona con acceso a la interfaz puede utilizar el panel de revisión. El nombre del revisor queda registrado, pero la aplicación no verifica su identidad profesional ni distingue roles. El CRM y los documentos son compartidos. Mantén la aplicación en un entorno de confianza.
+
+## Pruebas y trazas
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-La primera ejecución descarga los modelos de clasificación y embeddings, por lo que puede tardar varios minutos.
+Las pruebas cubren cálculos, almacenamiento, búsqueda, permisos de las herramientas y generación de documentos. Para comprobar la integración completa, realiza la demostración con el proveedor configurado.
 
-## Configuración (`.env`)
+Los siguientes enlaces corresponden a ejecuciones anteriores. El filtrado local termina antes de iniciar la traza de DeepAgents. Para documentar el modo actual, registra nuevas ejecuciones e indica qué clasificador utilizaste.
 
-Crea un archivo `.env` en la raíz del proyecto:
-
-```env
-OPENROUTER_API_KEY=sk-or-...
-OPENROUTER_MODEL=openai/gpt-4o-mini
-
-# Opcional: observabilidad con Langfuse
-LANGFUSE_PUBLIC_KEY=pk-lf-...
-LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_BASE_URL=https://cloud.langfuse.com
-
-# Opcional: autenticación de la interfaz Gradio
-GRADIO_AUTH_USER=usuario
-GRADIO_AUTH_PASSWORD=contraseña
-
-# Opcional: red
-GRADIO_SERVER_NAME=127.0.0.1
-GRADIO_SERVER_PORT=7860
-```
-
-> Si se configura `GRADIO_SERVER_NAME` con una interfaz distinta de `127.0.0.1` o `localhost`, la aplicación exige `GRADIO_AUTH_USER` y `GRADIO_AUTH_PASSWORD` para evitar exponer el CRM y los informes sin autenticación.
-
-## Despliegue y Ejecución (Gradio)
-
-1. Crea y activa el entorno virtual e instala las dependencias:
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-2. Configura tu archivo `.env` en la raíz del proyecto (puedes partir de `.env.example`).
-3. Arranca la aplicación:
-
-```bash
-python app.py
-```
-
-El servidor levanta la interfaz en `http://127.0.0.1:7860` y genera automáticamente un enlace público temporal (`*.gradio.live`) mediante `share=True`.
-
-
-## Tests
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-## Flujo Human-in-the-Loop
-
-1. El agente analiza el local y registra el expediente en estado `PENDIENTE_REVISION_INGENIERO`.
-2. Genera un borrador de informe en `outputs/informes/Borrador_EXP-YYYY-XXXXXX.md`.
-3. El ingeniero colegiado revisa el expediente en la pestaña **Validación Ingeniero**.
-4. Al guardar la resolución, SQLite cambia de estado y el borrador Markdown refleja el revisor, la fecha y las notas.
-5. El email al cliente solo debe enviarse después de la aprobación humana.
-
-## Trazas de Observabilidad (Langfuse)
-
-| Caso de prueba | Descripción | Enlace público |
+| Caso de prueba | Descripción | Enlace a Langfuse |
 | :--- | :--- | :--- |
 | 1. Captación web + Viabilidad | Análisis de local para cafetería desde URL | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/9be34748f24a1cc7f770f274b6f2ad56?observation=b95b3a637b6aba84) |
 | 2. Local > 100 m² + Obra | Gimnasio de 240 m² (accesibilidad, obra y verificación *in situ*) | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/1bf4ccf0950af35dc6a6fd48d4a38822?observation=aaf3426f7f802a07) |
 | 3. Consulta normativa (RAG) | Aislamiento acústico y requisitos del CTE | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/e717a4f6c64b94b816e165b25dde620e?observation=abe2cb91b9c438f6) |
-| 4. Fuera de dominio | Pregunta de gazpacho (filtrado temprano / rechazo) | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/fff6ca80290ca6ae64224bdf0ab8ed7d?observation=e685d121d9aa51e7) |
+| 4. Fuera de dominio | Pregunta de gazpacho (rechazo) | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/fff6ca80290ca6ae64224bdf0ab8ed7d?observation=e685d121d9aa51e7) |
 | 5. Comunicación HITL | Redacción de correo tras aprobación del ingeniero | [Ver traza](https://cloud.langfuse.com/project/cmwkoozuy002wad0k39jh9yeo/traces/c4a2b196f25689bd8cee65f558b04b5e?observation=b740729d0aaaaa3a) |
 
 ## Estructura
@@ -183,9 +114,8 @@ outputs/                Informes, emails y base de datos local
 chroma_db/              Índice vectorial persistente
 ```
 
-## Limitaciones conocidas
+## Límites operativos
 
-- La base normativa incluida es genérica y de apoyo; no sustituye la normativa oficial de cada municipio.
-- El scraping puede fallar en portales con anti-bot; en ese caso hay que pegar el texto del anuncio.
-- El CRM y los informes son compartidos por los usuarios autenticados de la instalación; no es un sistema multi-tenant.
-- El agente no firma ni aprueba licencias: solo prepara borradores para revisión humana.
+- La base documental es orientativa y no cubre todas las ordenanzas municipales.
+- La extracción usa solicitudes HTTP y procesamiento de HTML. Si el portal requiere JavaScript o bloquea la consulta, pega el texto del anuncio.
+- Conserva `outputs/` en almacenamiento persistente para mantener la base SQLite, los informes y los correos. El índice de `chroma_db/` se puede reconstruir a partir de los documentos.

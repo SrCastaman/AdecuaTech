@@ -20,7 +20,6 @@ from src.db import (
     get_expediente,
     insert_expediente,
     list_expedientes,
-    update_expediente,
 )
 from src.rag import get_rag
 
@@ -33,12 +32,6 @@ os.makedirs(EMAILS_DIR, exist_ok=True)
 
 EXPEDIENTE_ID_PATTERN = re.compile(r"^EXP-\d{4}-[A-Z0-9]{6}$")
 VALID_DICTAMENES = {"VIABLE", "VIABLE_CON_OBRAS", "INVIABLE_CRITICO"}
-VALID_ESTADOS = {
-    "PENDIENTE_REVISION_INGENIERO",
-    "APROBADO_INGENIERO",
-    "RECHAZADO_INVIABLE",
-    "EN_SUBSANACION",
-}
 ANTI_BOT_KEYWORDS = ("captcha", "datadome", "verify you are human", "attention required! | cloudflare")
 MAX_REDIRECTS = 5
 MAX_SCRAPE_CHARS = 4000
@@ -533,6 +526,9 @@ def generar_borrador_informe(
     if not expediente:
         return f"ERROR: El expediente '{clean_id}' no existe en el CRM. Llama primero a registrar_expediente."
 
+    if expediente["estado"] != "PENDIENTE_REVISION_INGENIERO":
+        return "BLOQUEO HITL: El agente no puede sobrescribir un informe revisado."
+
     fecha_hoy = datetime.now().strftime("%d/%m/%Y")
     nombre_archivo = f"Borrador_{clean_id}.md"
     ruta_archivo = os.path.join(INFORMES_DIR, nombre_archivo)
@@ -633,43 +629,19 @@ def actualizar_estado_informe(
     return ruta_archivo
 
 
-@tool
-def consultar_o_actualizar_expediente(
-    expediente_id: str,
-    nuevo_estado: str = "",
-    ingeniero_revisor: str = "",
-    notas_validacion: str = "",
-) -> str:
-    """
-    Consulta un expediente en el CRM o actualiza su estado tras la revisión humana
-    del ingeniero colegiado (ej. 'APROBADO_INGENIERO', 'RECHAZADO_INVIABLE' o 'EN_SUBSANACION').
-    Si se pasa 'TODOS', lista todos los expedientes.
-    """
+class ConsultaExpedienteInput(BaseModel, extra="forbid"):
+    expediente_id: str = Field(description="Referencia EXP-YYYY-XXXXXX o TODOS")
+
+
+@tool(args_schema=ConsultaExpedienteInput)
+def consultar_expediente(expediente_id: str) -> str:
+    """Consulta el CRM en modo lectura. Solo el panel de revisión permite resolver expedientes."""
     clean_id = expediente_id.strip().upper()
     if clean_id == "TODOS":
         expedientes = list_expedientes()
         if not expedientes:
             return "No hay expedientes registrados todavía en el CRM."
         return json.dumps(expedientes, indent=2, ensure_ascii=False)
-
-    if nuevo_estado.strip():
-        estado_norm = nuevo_estado.strip().upper()
-        if estado_norm not in VALID_ESTADOS:
-            return f"Error: nuevo_estado debe ser uno de {sorted(VALID_ESTADOS)}."
-        if not ingeniero_revisor.strip():
-            return (
-                "ERROR: Para cambiar el estado de un expediente es obligatorio indicar "
-                "`ingeniero_revisor` (nombre o nº de colegiado). La validación es Human-in-the-Loop."
-            )
-        updated = update_expediente(
-            expediente_id=clean_id,
-            nuevo_estado=estado_norm,
-            ingeniero_revisor=ingeniero_revisor,
-            notas_validacion=notas_validacion,
-        )
-        if not updated:
-            return f"No se encontró ningún expediente con ID {expediente_id}."
-        return json.dumps(updated, indent=2, ensure_ascii=False)
 
     exp = get_expediente(clean_id)
     if not exp:

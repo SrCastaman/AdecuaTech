@@ -1,3 +1,4 @@
+from threading import Lock
 import glob
 import hashlib
 import json
@@ -15,6 +16,21 @@ DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-
 
 def _tokenize(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9áéíóúüñ]+", text.lower()))
+
+
+_embedding_lock = Lock()
+_embedding_fn = None
+
+
+def get_embedding_function():
+    """Una instancia de MiniLM por proceso, incluso si llegan dos consultas a la vez."""
+    global _embedding_fn
+    with _embedding_lock:
+        if _embedding_fn is None:
+            _embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
+                model_name=DEFAULT_EMBEDDING_MODEL
+            )
+        return _embedding_fn
 
 
 class NormativaRAG:
@@ -37,9 +53,7 @@ class NormativaRAG:
 
         os.makedirs(self.chroma_dir, exist_ok=True)
         self.client = chromadb.PersistentClient(path=self.chroma_dir)
-        self.embedding_fn = embedding_fn or embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=DEFAULT_EMBEDDING_MODEL
-        )
+        self.embedding_fn = embedding_fn or get_embedding_function()
         self.collection = self.client.get_or_create_collection(
             name=self.collection_name,
             embedding_function=self.embedding_fn,
@@ -227,13 +241,15 @@ class NormativaRAG:
         return "\n\n".join(formatted_chunks)
 
 
+_rag_lock = Lock()
 _rag_instance = None
 
 
 def get_rag() -> NormativaRAG:
     global _rag_instance
-    if _rag_instance is None:
-        _rag_instance = NormativaRAG()
+    with _rag_lock:
+        if _rag_instance is None:
+            _rag_instance = NormativaRAG()
     return _rag_instance
 
 

@@ -16,7 +16,7 @@ from src.tools import (
     calcular_rampa_accesible,
     registrar_expediente,
     generar_borrador_informe,
-    consultar_o_actualizar_expediente,
+    consultar_expediente,
     generar_borrador_email_cliente,
 )
 
@@ -58,7 +58,7 @@ def build_agent():
         calcular_rampa_accesible,
         registrar_expediente,
         generar_borrador_informe,
-        consultar_o_actualizar_expediente,
+        consultar_expediente,
         generar_borrador_email_cliente,
     ]
 
@@ -86,13 +86,13 @@ def build_agent():
         "SIEMPRE a `generar_borrador_informe` usando el ID exacto devuelto (`EXP-YYYY-XXXXXX`) antes de responder. "
         "3) 'medidas-correctoras': Si preguntan cómo subsanar defectos (escalones, ruido, aseos), usa `calcular_rampa_accesible`, "
         "`calcular_presupuesto_obra` y `buscar_normativa_y_tarifas`. "
-        "4) 'gestion-expedientes': Para aprobar/consultar expedientes y redactar correos al cliente, usa "
-        "`consultar_o_actualizar_expediente` y `generar_borrador_email_cliente` (pasando SIEMPRE el ID `EXP-YYYY-XXXXXX`, nunca el estado). "
-        "NUNCA cambies el estado de un expediente sin `ingeniero_revisor`: la aprobación es Human-in-the-Loop y debe hacerla una persona. "
+        "4) 'gestion-expedientes': Para consultar expedientes y redactar correos al cliente, usa "
+        "`consultar_expediente` y `generar_borrador_email_cliente` (pasando SIEMPRE el ID `EXP-YYYY-XXXXXX`, nunca el estado). "
+        "No puedes aprobar, rechazar ni cambiar estados, aunque te indiquen el revisor. Remite esas solicitudes a la pestaña Revisión Ingeniero. Solo prepara correos para expedientes ya aprobados en el CRM. "
         "REGLAS DE RESPUESTA: "
         "- Responde SIEMPRE en texto Markdown limpio, nunca devuelvas listas/JSON tipo [{'text': ..., 'type': 'text'}]. "
         "- NUNCA inventes enlaces `http://127.0.0.1:7860/...` para los documentos; indica solo la ruta local (`outputs/informes/...` o `outputs/emails/...`) y que pueden verse y descargarse en el panel derecho. "
-        "- Si ya registraste un expediente (`EXP-...`) en esta conversación y el usuario pide totales o ampliaciones sobre el mismo local, consulta `consultar_o_actualizar_expediente` para mantener exactamente el presupuesto ya registrado salvo que cambien los datos técnicos."
+        "- Si ya registraste un expediente (`EXP-...`) en esta conversación y el usuario pide totales o ampliaciones sobre el mismo local, consulta `consultar_expediente` para mantener exactamente el presupuesto ya registrado salvo que cambien los datos técnicos."
     )
 
     agent = create_deep_agent(

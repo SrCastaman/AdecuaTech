@@ -17,7 +17,7 @@ from src.tools import (
     calcular_presupuesto_obra,
     calcular_presupuesto_tecnico,
     calcular_rampa_accesible,
-    consultar_o_actualizar_expediente,
+    consultar_expediente,
     extraer_datos_url_local,
     generar_borrador_email_cliente,
     generar_borrador_informe,
@@ -202,7 +202,7 @@ class TestToolsAndValidation(unittest.TestCase):
         fake_response = Mock()
         fake_response.status_code = 302
         fake_response.headers = {"location": "http://127.0.0.1/"}
-        with patch("src.tools.cffi_requests.get", return_value=fake_response) as mock_get:
+        with patch("src.tools.requests.get", return_value=fake_response) as mock_get:
             resultado = extraer_datos_url_local.invoke({"url": "http://93.184.216.34/"})
         self.assertTrue(resultado.startswith("URL_INVALIDA:"))
         self.assertEqual(mock_get.call_count, 1)
@@ -236,15 +236,29 @@ class TestToolsAndValidation(unittest.TestCase):
                 "riesgos_detectados": "Accesibilidad",
             })
 
-    def test_hitl_requires_engineer_to_change_state(self):
-        resultado = consultar_o_actualizar_expediente.invoke({
-            "expediente_id": "EXP-2026-AAAAAA",
-            "nuevo_estado": "APROBADO_INGENIERO",
-            "ingeniero_revisor": "",
-            "notas_validacion": "",
-        })
-        self.assertTrue(resultado.startswith("ERROR:"))
-        self.assertIn("ingeniero_revisor", resultado)
+    def test_informe_revisado_no_se_sobrescribe(self):
+        with patch("src.tools.get_expediente", return_value={"estado": "APROBADO_INGENIERO"}):
+            resultado = generar_borrador_informe.invoke({
+                "expediente_id": "EXP-2026-AAAAAA", "actividad": "Tienda",
+                "superficie_m2": 75, "dictamen_preliminar": "VIABLE",
+                "analisis_normativo_detallado": "Texto de prueba",
+                "desglose_economico": "966,50 EUR",
+                "puntos_revision_ingeniero": "Revisar acceso",
+            })
+            self.assertIn("BLOQUEO HITL", resultado)
+
+    def test_chat_solo_puede_consultar(self):
+        ref = "EXP-2026-AAAAAA"
+        with patch("src.tools.get_expediente", return_value={"estado": "PENDIENTE_REVISION_INGENIERO"}):
+            self.assertIn("PENDIENTE", consultar_expediente.invoke({"expediente_id": ref}))
+            for estado in ("APROBADO_INGENIERO", "RECHAZADO_INVIABLE", "EN_SUBSANACION"):
+                with self.assertRaises(ValidationError):
+                    consultar_expediente.invoke({
+                        "expediente_id": ref, "nuevo_estado": estado, "ingeniero_revisor": "Laura"
+                    })
+            self.assertIn("BLOQUEO HITL", generar_borrador_email_cliente.invoke({
+                "expediente_id": ref, "nombre_cliente": "Ana", "resumen_conclusiones": "Resumen de prueba"
+            }))
 
     def test_actualizar_estado_informe_refleja_revision(self):
         import src.tools as tools_mod
@@ -316,6 +330,24 @@ class TestToolsAndValidation(unittest.TestCase):
 
 
 class TestClassifierAndAgentIsolation(unittest.TestCase):
+    @patch.dict(os.environ, {"ADECUATECH_CLASSIFIER": "shared"})
+    def test_clasificador_reutiliza_modelo_del_rag(self):
+        from src.classifier import IntentDecisionModel
+        from src.rag import get_embedding_function
+
+        with patch("src.rag._embedding_fn", None), patch(
+            "src.rag.embedding_functions.SentenceTransformerEmbeddingFunction"
+        ) as constructor:
+            constructor.return_value.side_effect = [
+                [[1, 0, 0]], [[0, 1, 0]], [[0, 0, 1]], [[0, 1, 0]]
+            ]
+            model = IntentDecisionModel()
+            self.assertIs(model.embed, get_embedding_function())
+            constructor.assert_called_once()
+            result = model.predict("Consulta sobre aislamiento")
+            self.assertEqual(result["intent"], "CONSULTA_NORMATIVA")
+            self.assertAlmostEqual(sum(result["probabilities"].values()), 1, places=3)
+
     def test_context_routing_does_not_block_followups(self):
         decision_low = {"intent": "FUERA_DE_DOMINIO", "confidence": 0.65}
         # Sin historial y sin palabras clave -> sí bloquea

@@ -139,6 +139,9 @@ def guardar_validacion_hitl(
         crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl()
         return "⚠️ Selecciona un expediente válido.", crm_md, inf_md, mail_md, dd_upd, inf_file
 
+    if nuevo_estado not in {"APROBADO_INGENIERO", "EN_SUBSANACION", "RECHAZADO_INVIABLE"}:
+        return "Selecciona una resolución.", *_estado_panel_hitl(expediente_id)
+
     if not ingeniero or not ingeniero.strip():
         crm_md, inf_md, mail_md, dd_upd, inf_file = _estado_panel_hitl(expediente_id)
         return "⚠️ Indica el nombre o nº de colegiado del ingeniero revisor.", crm_md, inf_md, mail_md, dd_upd, inf_file
@@ -212,7 +215,7 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
         """
         # 🏗️ AdecúaTech Ingeniería S.L. — Copiloto de Viabilidad y Licencias
         **Asistente inteligente para estudios previos de apertura de locales (CTE + Ordenanzas Municipales)**  
-        *Arquitectura: Modelo de Decisión (mDeBERTa-v3) + RAG Híbrido (ChromaDB) + DeepAgents (OpenRouter) + CRM SQLite + Langfuse*
+        *Arquitectura: Clasificador de intención + RAG Híbrido (ChromaDB) + DeepAgents (OpenRouter) + CRM SQLite + Langfuse*
         """
     )
 
@@ -242,7 +245,7 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
                 with gr.Column(scale=2):
                     gr.Markdown("### 🧠 Modelo de Decisión (Triaje Inicial)")
                     lbl_decision = gr.Label(
-                        label="Distribución de Probabilidad (mDeBERTa-v3)",
+                        label="Puntuaciones relativas por intención",
                         num_top_classes=3,
                     )
                     gr.Markdown("### 📄 Borrador de Informe Activo")
@@ -273,7 +276,7 @@ with gr.Blocks(title="AdecúaTech Ingeniería - Copiloto de Licencias") as demo:
                     radio_estado = gr.Radio(
                         label="Resolución",
                         choices=["APROBADO_INGENIERO", "EN_SUBSANACION", "RECHAZADO_INVIABLE"],
-                        value="APROBADO_INGENIERO",
+                        value=None,
                     )
                     txt_ingeniero = gr.Textbox(
                         label="Ingeniero Revisor (Nombre / Nº Colegiado)",
@@ -378,4 +381,4 @@ def _launch_kwargs() -> dict:
 
 
 if __name__ == "__main__":
-    demo.launch(share=True, theme=gr.themes.Soft())
+    demo.launch(share=True, **_launch_kwargs())

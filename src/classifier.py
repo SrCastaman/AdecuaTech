@@ -1,4 +1,8 @@
+import os
 import re
+from threading import Lock
+
+import numpy as np
 
 # Etiquetas candidatas para el enrutamiento
 LABELS = [
@@ -44,14 +48,37 @@ def should_block_out_of_domain(
     return confidence > threshold
 
 
+# Cada fila contiene ejemplos de una intención en el mismo orden que LABELS.
+EXAMPLES = (
+    ("Quiero abrir un negocio en este local", "¿Es viable una cafetería de 80 m²?",
+     "Presupuesto de licencia y obras de adaptación", "Consulta el expediente y prepara el correo al cliente"),
+    ("¿Qué exige la normativa de accesibilidad?", "¿Qué altura mínima exige el CTE?",
+     "Aislamiento acústico y ruido en locales", "Requisitos de licencias municipales y tarifas"),
+    ("Dame una receta de cocina", "¿Cómo se prepara un gazpacho?", "Resultados de fútbol y deportes",
+     "Cuéntame un chiste o un cuento", "¿Qué tiempo hará mañana?", "Hola, ¿cómo estás?"),
+)
+
+
+def _unit_vectors(vectors):
+    matrix = np.asarray(vectors, dtype=np.float32)
+    return matrix / np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-8)
+
+
 class IntentDecisionModel:
-    """
-    Modelo de decisión ligero basado en Transformers (Zero-Shot NLI).
-    Calcula la distribución de probabilidad sobre las intenciones del usuario
-    antes de invocar al agente principal (ahorro de costes y control de flujo).
-    """
+    """Comparación semántica con MiniLM o clasificación zero-shot con mDeBERTa."""
 
     def __init__(self, model_name: str = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"):
+        mode = os.getenv("ADECUATECH_CLASSIFIER", "shared").strip().lower()
+        self.classifier = None
+        if mode == "shared":
+            from src.rag import get_embedding_function
+
+            self.embed = get_embedding_function()
+            self.references = [_unit_vectors(self.embed(list(group))) for group in EXAMPLES]
+            return
+        if mode != "nli":
+            raise ValueError("ADECUATECH_CLASSIFIER debe ser shared o nli")
+
         from transformers import pipeline
 
         print(f"[DecisionModel] Cargando modelo de decisión: {model_name}...")
@@ -63,7 +90,7 @@ class IntentDecisionModel:
 
     def predict(self, text: str, history: list | None = None) -> dict:
         """
-        Devuelve la clase ganadora, su probabilidad y el diccionario completo de probabilidades.
+        Devuelve la intención ganadora y las puntuaciones relativas de todas las clases.
         Si hay historial previo y el mensaje es un seguimiento corto, incorpora contexto breve.
         """
         eval_text = text.strip()
@@ -79,6 +106,17 @@ class IntentDecisionModel:
                     last_user_msgs.append(str(raw))
             if last_user_msgs:
                 eval_text = f"Contexto previo: {last_user_msgs[-1][:200]}. Seguimiento: {eval_text}"
+
+        if self.classifier is None:
+            # La mejor coincidencia de cada grupo determina su puntuación.
+            query = _unit_vectors(self.embed([eval_text]))[0]
+            scores = np.array([max(group @ query) for group in self.references])
+            # Softmax con temperatura 0,1. Son pesos relativos, no probabilidades calibradas.
+            weights = np.exp((scores - scores.max()) / 0.1)
+            probs = {LABEL_MAP[label]: round(float(w), 4)
+                     for label, w in zip(LABELS, weights / weights.sum())}
+            intent = max(probs, key=probs.get)
+            return {"intent": intent, "confidence": probs[intent], "probabilities": probs}
 
         result = self.classifier(
             eval_text,
@@ -101,13 +139,15 @@ class IntentDecisionModel:
         }
 
 
+_decision_lock = Lock()
 _decision_model = None
 
 
 def get_decision_model() -> IntentDecisionModel:
     global _decision_model
-    if _decision_model is None:
-        _decision_model = IntentDecisionModel()
+    with _decision_lock:
+        if _decision_model is None:
+            _decision_model = IntentDecisionModel()
     return _decision_model
 
 
